@@ -2,7 +2,8 @@
 
 cd /app || exit 1
 
-echo -e "\e[32mDATABASE_URL: $DATABASE_URL\e[0m"
+# Which database, never its password (container logs are read by more people than the secrets).
+echo -e "\e[32mDATABASE_URL: $(sed -E 's#(://[^:/@]*):[^@]*@#\1:***@#' <<<"$DATABASE_URL")\e[0m"
 echo -e "\e[32mUser running this script\e[0m"
 id
 echo -e "\e[32mBundle config path\e[0m"

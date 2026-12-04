@@ -63,6 +63,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them, so run 
 - Never use a `dependabot.yml` version-update config; pin Trivy's actions by commit SHA; never bypass secret push protection — remove and rotate the secret.
 - The `worker` runs Solid Queue (`bin/jobs`), never Sidekiq; its healthcheck reads this container's heartbeats in `solid_queue_processes` with the `pg` gem only (ADR 0008, `test/worker-jobs.sh`).
 - All entrypoint steps (seed, asset clobber, asset precompile) run unconditionally on every start — seed tasks must be idempotent.
+- Entrypoints never print credentials: `DATABASE_URL` is logged with its password masked (`postgres://user:***@host/db`, `test/worker-jobs.sh` checks every `docker/*.sh`).
 
 ## What NOT to Change
 

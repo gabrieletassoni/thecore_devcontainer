@@ -171,6 +171,19 @@ assert_eq "$(cat "$TMP/bundle.log" | sed 's/ pid=[0-9]*//')" \
   "pwd=$TMP/app args=exec ruby /bin/thecore_container/healthcheck-jobs.rb" \
   "healthcheck-jobs.sh runs the Ruby check with the app's bundle"
 
+: >"$TMP/bundle.log"
+out=$(PATH="$TMP/bin:$PATH" BUNDLE_LOG="$TMP/bundle.log" THECORE_APP_DIR="$TMP/app" \
+  DATABASE_URL="postgres://mytask:s3cr3t-pw@db:5432/mytask_imas?pool=5" \
+  bash "$ROOT/docker/entrypoint-jobs.sh" 2>&1)
+[[ "$out" != *"s3cr3t-pw"* ]] && ok "entrypoint-jobs.sh never prints DATABASE_URL's password" \
+  || fail "entrypoint-jobs.sh printed DATABASE_URL's password: $out"
+assert_eq "$out" "DATABASE_URL postgres://mytask:***@db:5432/mytask_imas?pool=5" \
+  "entrypoint-jobs.sh prints DATABASE_URL with the password masked"
+
+# Every entrypoint that prints DATABASE_URL masks it with the same sed as entrypoint-jobs.sh.
+assert_eq "$(grep -n -E '(echo|printf).*\$\{?DATABASE_URL' docker/*.sh | grep -v -F "\$(sed -E 's#(://[^:/@]*):[^@]*@#\\1:***@#' <<<\"\$DATABASE_URL\")" || true)" "" \
+  "no entrypoint echoes DATABASE_URL unmasked"
+
 # A missing file prints grep's error, so it fails too.
 assert_eq "$(grep -i -H sidekiq docker/entrypoint-jobs.sh docker/healthcheck-jobs.sh docker/healthcheck-jobs.rb 2>&1 || true)" "" \
   "the new entrypoint and healthcheck never mention Sidekiq"
