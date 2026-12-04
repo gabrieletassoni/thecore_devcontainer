@@ -32,7 +32,9 @@ thecore_devcontainer/
 │   ├── docker-compose.build.yml
 │   ├── installation-secrets.sh  # Keeps SECRET_KEY_BASE in the host's secrets.env (ADR 0004), run by docker-deploy.sh
 │   ├── entrypoint.sh       # Rails startup: db:create, migrate, [seed]*, [assets]*, server
-│   └── entrypoint-sidekiq.sh  # Sidekiq worker startup
+│   ├── entrypoint-jobs.sh  # Worker startup: exec bundle exec bin/jobs (Solid Queue)
+│   ├── entrypoint-sidekiq.sh  # Old name, execs entrypoint-jobs.sh (hand-written installer composes)
+│   └── healthcheck-jobs.{sh,rb}  # Worker healthcheck on this container's Solid Queue heartbeats (ADR 0008)
 ├── scripts/                # Utility scripts copied into images at /usr/bin/
 │   ├── app-compile.sh      # Builds application Docker image
 │   ├── docker-build.sh     # Docker build wrapper

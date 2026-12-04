@@ -16,7 +16,7 @@ This repository builds and publishes three Docker images that form the standard 
 |---|---|---|---|
 | `Dockerfile.common` | `gabrieletassoni/thecore-common` | `ruby:3.3.<patch>-bookworm` | Base system: Ruby 3.3 (patch pinned), APT packages, shared scripts |
 | `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | `thecore-common` | Full dev environment: Docker-in-Docker, Rails tools, VS Code extension |
-| `Dockerfile.deploy` | `gabrieletassoni/thecore` | `thecore-common` | Minimal production image: Rails server + Sidekiq |
+| `Dockerfile.deploy` | `gabrieletassoni/thecore` | `thecore-common` | Minimal production image: Rails server + Solid Queue worker |
 
 Build order is always: **common → dev → deploy**.
 
@@ -45,7 +45,9 @@ thecore_devcontainer/
 │   ├── docker-compose.net.yml # Adds nginx-proxy + Let's Encrypt
 │   ├── docker-compose.build.yml
 │   ├── entrypoint.sh          # Rails startup: db:create, migrate, [seed if SEED_ON_START=true], [assets unless compiled], server
-│   └── entrypoint-sidekiq.sh  # Sidekiq worker startup
+│   ├── entrypoint-jobs.sh     # Worker startup: exec bundle exec bin/jobs (Solid Queue)
+│   ├── entrypoint-sidekiq.sh  # Old name, execs entrypoint-jobs.sh (hand-written installer composes)
+│   └── healthcheck-jobs.{sh,rb}  # Worker healthcheck on this container's Solid Queue heartbeats (ADR 0008)
 ├── os/
 │   ├── 02nocache              # Disables APT caching (copied into images)
 │   └── 01_nodoc               # Skips doc installation via dpkg (copied into images)
@@ -180,9 +182,9 @@ Four services:
 | Service | Image | Role |
 |---|---|---|
 | `db` | `postgres:15` | PostgreSQL, data at `/root/persistence/$COMPOSE_PROJECT_NAME/db` |
-| `cache` | `redis:7-bookworm` | Redis 7 for Sidekiq and Action Cable, RDB snapshots on an anonymous `/data` volume |
+| `cache` | `redis:7-bookworm` | Redis 7 for Action Cable (and the one-time import of pending Sidekiq jobs), RDB snapshots on an anonymous `/data` volume |
 | `backend` | `$IMAGE_TAG_BACKEND` | Rails app (entrypoint: migrate, seed, assets, `rails s`) |
-| `worker` | `$IMAGE_TAG_BACKEND` | Sidekiq (waits for backend health before starting) |
+| `worker` | `$IMAGE_TAG_BACKEND` | Solid Queue `bin/jobs` (waits for backend health before starting); healthy while its heartbeats are fresh (ADR 0008) |
 
 `docker-compose.net.yml` adds nginx-proxy + Let's Encrypt for TLS termination.
 

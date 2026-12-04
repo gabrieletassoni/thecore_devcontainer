@@ -122,7 +122,11 @@ services:
         condition: service_healthy
       backend:
         condition: service_healthy
-    entrypoint: /bin/thecore_container/entrypoint-sidekiq.sh
+    # Solid Queue's bin/jobs (thecore ADR 0017). On `docker stop` the supervisor gets SIGTERM and
+    # waits Solid Queue's shutdown_timeout (5 s) for its processes, the workers as long for running
+    # jobs; then they deregister and unfinished jobs go back to the queue. 30 s covers that with room.
+    entrypoint: /bin/thecore_container/entrypoint-jobs.sh
+    stop_grace_period: 30s
     # The installation's own .env (set by docker-deploy.sh), so an app can read variables of its
     # own without adding them to x-vars; environment: below still wins (docs/adr/0002).
     env_file: ${CUSTOMER_ENV_FILE:-/dev/null}
@@ -135,8 +139,12 @@ services:
     volumes:
       - /root/persistence/${COMPOSE_PROJECT_NAME}/storage:/app/storage
       - /root/persistence/${COMPOSE_PROJECT_NAME}/imports:/app/tmp/imports
+    # Healthy while this container's Solid Queue supervisor and a worker of it beat in
+    # solid_queue_processes (within 150 s) and their pids run here. start_period covers the Rails boot
+    # before the first heartbeat; timeout covers bundle exec plus one query.
     healthcheck:
-      test: "${DOCKER_HEALTHCHECK_TEST:-bundle exec sidekiqmon|grep $(hostname)}"
+      test: "${DOCKER_HEALTHCHECK_TEST:-/bin/thecore_container/healthcheck-jobs.sh}"
       interval: "60s"
-      timeout: "3s"
+      timeout: "10s"
+      start_period: "120s"
       retries: 3
