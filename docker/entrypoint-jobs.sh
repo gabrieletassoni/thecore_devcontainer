@@ -5,6 +5,7 @@
 
 cd "${THECORE_APP_DIR:-/app}" || exit 1
 
-echo "DATABASE_URL $DATABASE_URL"
+# Which database, never its password (container logs are read by more people than the secrets).
+echo "DATABASE_URL $(sed -E 's#(://[^:/@]*):[^@]*@#\1:***@#' <<<"$DATABASE_URL")"
 
 exec bundle exec bin/jobs
