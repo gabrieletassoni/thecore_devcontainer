@@ -52,7 +52,7 @@ Keep `CLAUDE.md`, or the `docs/agents/` file it points to, accurate whenever the
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them, so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh` needs a running docker daemon. What each suite covers: `docs/agents/testing.md`.
+Each file under `test/` is a standalone bash suite; CI doesn't run them, so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh` needs a running docker daemon; `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
 
 ### Rules that always apply
 
@@ -61,6 +61,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them, so run 
 - `ulimits: nofile` must live in the compose file, never a `Dockerfile` `RUN ulimit` (ADR 0001).
 - `.devcontainer/heal-stale-containers.sh` is the canonical copy: change it here, run `test/heal-stale-containers.sh`, then copy it everywhere (ADR 0005). Same for `.devcontainer/docker-socket-gid.sh` with `test/docker-socket-gid.sh` (ADR 0006).
 - Never use a `dependabot.yml` version-update config; pin Trivy's actions by commit SHA; never bypass secret push protection — remove and rotate the secret.
+- The `worker` runs Solid Queue (`bin/jobs`), never Sidekiq; its healthcheck reads this container's heartbeats in `solid_queue_processes` with the `pg` gem only (ADR 0008, `test/worker-jobs.sh`).
 - All entrypoint steps (seed, asset clobber, asset precompile) run unconditionally on every start — seed tasks must be idempotent.
 
 ## What NOT to Change

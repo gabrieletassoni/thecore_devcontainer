@@ -4,7 +4,7 @@
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them, so run them by hand before pushing. Only `heal-stale-containers.sh` needs a running docker daemon:
+Each file under `test/` is a standalone bash suite; CI doesn't run them, so run them by hand before pushing. Only `heal-stale-containers.sh` needs a running docker daemon; `worker-jobs.sh` needs a PostgreSQL server:
 
 ```bash
 bash test/build-image.sh            # bin/build-image tagging, build-arg, push, hooks (docker mocked)
@@ -12,6 +12,7 @@ bash test/deploy-env-passthrough.sh # customer .env reaches backend/worker (need
 bash test/installation-secrets.sh   # host secrets.env: adopt, rotate, expire (docker mocked)
 bash test/version-pins.sh           # Ruby patch pinned in Dockerfile.common, Rails >= 8.1.4.1, < 8.2 in Dockerfile.dev
 bash test/security-scan.sh         # build runs nightly; Trivy fail gate only after it, reads .trivyignore.yaml (entries expire, say why)
+bash test/worker-jobs.sh            # worker runs bin/jobs; healthcheck on Solid Queue heartbeats against a real PostgreSQL (WORKER_JOBS_TEST_PG, default db:5432; needs ruby + pg gem), compose stop_grace_period (ADR 0008)
 bash test/cache-image.sh            # deploy compose's cache is redis:7-bookworm, no file names the old cache (ADR 0007)
 bash test/thecore-app-dir.sh        # scripts/thecore-app-dir.sh finds the app under /workspaces/app or /workspaces/project/backend; .bashrc hardcodes neither
 bash test/thecore-motd.sh           # scripts/thecore-motd.sh finds the scaffold marker under /workspaces/app and /workspaces/project/backend
