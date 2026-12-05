@@ -20,9 +20,6 @@ services:
   db:
     networks:
         - internal
-  cache:
-    networks:
-        - internal
   backend:
     networks:
         - internal
