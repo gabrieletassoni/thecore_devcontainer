@@ -1,0 +1,82 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Fails when this repository drifts from the ATOM CI line (thecore ADR 0011): every compose
+# service whose literal image is one the line pins (an ATOM_CI_*_IMAGE key, matched by image
+# name) must use exactly that image, and Dockerfile.common's `FROM ruby:<version>-…` must use
+# ATOM_CI_RUBY_VERSION. Services the line doesn't pin (port-forward, selenium, ldap, images from
+# ${VARIABLES}) are ignored. See docs/agents/build-and-release.md.
+#
+# Usage: bin/check-ci-versions [--root DIR] [--versions FILE]
+#   --root      repository to check (default: this repository)
+#   --versions  local versions.yml (default: fetched from ATOM_CI_VERSIONS_URL, which defaults to
+#               atom-ci/v3's ci/versions.yml on raw.githubusercontent.com)
+# Exit: 0 aligned, 1 drift, 2 versions.yml unreadable.
+
+require 'net/http'
+require 'optparse'
+require 'uri'
+require 'yaml'
+
+DEFAULT_URL = 'https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml'
+
+root = File.expand_path('..', __dir__)
+versions_file = nil
+OptionParser.new do |o|
+  o.on('--root DIR') { |v| root = File.expand_path(v) }
+  o.on('--versions FILE') { |v| versions_file = v }
+end.parse!
+
+url = ENV.fetch('ATOM_CI_VERSIONS_URL', DEFAULT_URL)
+source = versions_file || url
+begin
+  raw = versions_file ? File.read(versions_file) : Net::HTTP.get_response(URI(url)).tap(&:value).body
+  versions = YAML.safe_load(raw).fetch('variables')
+rescue StandardError => e
+  warn "check-ci-versions: cannot read the ATOM CI line's versions from #{source}: #{e.message}"
+  exit 2
+end
+
+# "registry/name:tag" -> "registry/name" (a ':' before the last '/' is a registry port).
+def image_name(ref)
+  ref.sub(%r{:[^/:]*\z}, '')
+end
+
+pinned = versions.select { |key, value| key.end_with?('_IMAGE') && value.is_a?(String) }
+                 .to_h { |key, value| [image_name(value), [key, value]] }
+
+drifts = []
+
+compose_files = Dir.glob('**/{docker-compose,compose}*.{yml,yaml}', File::FNM_DOTMATCH, base: root)
+                   .reject { |f| f.start_with?('.git/', 'submodules/') }.sort
+compose_files.each do |file|
+  services = (YAML.safe_load_file(File.join(root, file), aliases: true) || {}).fetch('services', nil) || {}
+  services.each do |service, spec|
+    image = spec.is_a?(Hash) ? spec['image'] : nil
+    next unless image.is_a?(String) && !image.include?('$')
+
+    key, expected = pinned[image_name(image)]
+    next if key.nil? || image == expected
+
+    drifts << "#{file}: service #{service} uses #{image}, the ATOM CI line pins #{key}=#{expected}"
+  end
+end
+
+ruby_version = versions['ATOM_CI_RUBY_VERSION']
+dockerfile = File.join(root, 'Dockerfile.common')
+if ruby_version && File.exist?(dockerfile)
+  from = File.readlines(dockerfile, chomp: true).find { |l| l.start_with?('FROM ') }.to_s
+  image_ruby = from[/\AFROM ruby:(\d+(?:\.\d+)*)/, 1]
+  if image_ruby != ruby_version
+    drifts << "Dockerfile.common: base image #{from.delete_prefix('FROM ')} has Ruby #{image_ruby || 'unknown'}, " \
+              "the ATOM CI line pins ATOM_CI_RUBY_VERSION=#{ruby_version}"
+  end
+end
+
+if drifts.empty?
+  puts "Aligned with the ATOM CI line (#{source})."
+else
+  warn "Drift from the ATOM CI line (#{source}):"
+  drifts.each { |d| warn "  #{d}" }
+  exit 1
+end

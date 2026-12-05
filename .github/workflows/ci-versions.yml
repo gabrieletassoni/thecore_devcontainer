@@ -1,0 +1,31 @@
+name: "ATOM CI line versions"
+
+# Fails when the compose images (postgres) or Dockerfile.common's Ruby differ from the ATOM CI
+# line's ci/versions.yml (gabrieletassoni/thecore, branch atom-ci/v3, ADR 0011 there), so local
+# `docker compose` and the images match what ATOMs are tested on. Nightly too: a bump on the line
+# shows up here the next morning even without a push. See docs/agents/build-and-release.md.
+on:
+  push:
+  pull_request:
+    branches: [release/3]
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the drift check
+        run: bash test/ci-versions-drift.sh
+
+      - name: Compare with atom-ci/v3 ci/versions.yml
+        run: bin/check-ci-versions
