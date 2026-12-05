@@ -53,9 +53,11 @@ No additional configuration is needed beyond the secrets.
 
 `.github/workflows/trivy.yml` scans the published images after every successful build and fails the nightly run on findings; see `docs/agents/security-scanning.md`.
 
+`.github/workflows/ci-versions.yml` (every push, PRs to `release/3`, nightly at 03:00 UTC, manual) runs `test/ci-versions-drift.sh` and then `bin/check-ci-versions`, which fetches `ci/versions.yml` from the ATOM CI line (`gabrieletassoni/thecore`, branch `atom-ci/v3`, ADR 0011 there) from raw.githubusercontent.com and fails, naming the file, service and both versions, when a compose service's literal image is one the line pins (`ATOM_CI_*_IMAGE`, matched by image name: today `ATOM_CI_POSTGRES_IMAGE` against `docker/docker-compose.yml`'s `db`) with another tag, or when `Dockerfile.common`'s `FROM ruby:<version>` differs from `ATOM_CI_RUBY_VERSION`. Services the line doesn't pin (port-forward, selenium, ldap, `${VARIABLE}` images) are ignored. A bump on the line therefore turns this red until the same bump lands here. `ATOM_CI_VERSIONS_URL` overrides the source; `--versions FILE` reads a local copy.
+
 ### Ruby and Rails versions
 
-`Dockerfile.common` starts from `ruby:<full patch>-bookworm`, kept equal to the host apps' `.ruby-version`; `Dockerfile.dev` installs `rails -v '~> 8.1.4' -v '>= 8.1.4.1'`, a minimum 8.1 patch (its own `gem install`: RubyGems refuses `--version` with several gem names). When an app moves its `.ruby-version`, or a new Rails 8.1 security release comes out, raise them here and push `release/3`, so CI publishes images that carry it (`docs/adr/0003-ruby-and-rails-versions-pinned.md`).
+`Dockerfile.common` starts from `ruby:<full patch>-bookworm`, kept equal to the host apps' `.ruby-version`; `Dockerfile.dev` installs `rails -v '~> 8.1.4' -v '>= 8.1.4.1'`, a minimum 8.1 patch (its own `gem install`: RubyGems refuses `--version` with several gem names). When an app moves its `.ruby-version`, or a new Rails 8.1 security release comes out, raise them here and push `release/3`, so CI publishes images that carry it (`docs/adr/0003-ruby-and-rails-versions-pinned.md`). The Ruby patch must also equal the ATOM CI line's `ATOM_CI_RUBY_VERSION` (`bin/check-ci-versions`, CI/CD above): bump the line and this repository together.
 
 ### Build Pipeline
 
