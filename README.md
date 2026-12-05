@@ -56,7 +56,7 @@ The images don't float to whatever is current at build time: `Dockerfile.common`
 bash test/build-image.sh
 bash test/deploy-env-passthrough.sh
 bash test/version-pins.sh
-bash test/cache-image.sh
+bash test/state-services.sh
 ```
 
 No docker daemon needed. CI doesn't run them: run them before pushing.

@@ -41,7 +41,7 @@ thecore_devcontainer/
 │   └── gem-compile.sh         # Builds and pushes Ruby gems
 ├── docker/                    # Copied into images at /etc/thecore/docker/
 │   ├── Dockerfile             # (unused; actual builds use root Dockerfiles)
-│   ├── docker-compose.yml     # Production stack: db, cache, backend, worker
+│   ├── docker-compose.yml     # Production stack: db, backend, worker
 │   ├── docker-compose.net.yml # Adds nginx-proxy + Let's Encrypt
 │   ├── docker-compose.build.yml
 │   ├── entrypoint.sh          # Rails startup: db:create, migrate, [seed if SEED_ON_START=true], [assets unless compiled], server
@@ -177,12 +177,11 @@ Builds and pushes a Ruby gem:
 
 ## Production Stack (`docker/docker-compose.yml`)
 
-Four services:
+Three services; PostgreSQL is the only state service (no Redis since stage 2 of thecore ADR 0017, ADR 0009):
 
 | Service | Image | Role |
 |---|---|---|
 | `db` | `postgres:15` | PostgreSQL, data at `/root/persistence/$COMPOSE_PROJECT_NAME/db` |
-| `cache` | `redis:7-bookworm` | Redis 7 for Action Cable (and the one-time import of pending Sidekiq jobs), RDB snapshots on an anonymous `/data` volume |
 | `backend` | `$IMAGE_TAG_BACKEND` | Rails app (entrypoint: migrate, seed, assets, `rails s`) |
 | `worker` | `$IMAGE_TAG_BACKEND` | Solid Queue `bin/jobs` (waits for backend health before starting); healthy while its heartbeats are fresh (ADR 0008) |
 
