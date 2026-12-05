@@ -211,8 +211,8 @@ assert_eq "$(service_key $C worker stop_grace_period)" "30s" \
   "worker stop_grace_period (30 s) covers Solid Queue's 5 s shutdown_timeout twice over, plus deregistering"
 assert_eq "$(service_key $C worker soft)" "65536" "worker keeps nofile soft 65536 (ADR 0001)"
 assert_eq "$(service_key $C worker hard)" "1048576" "worker keeps nofile hard 1048576 (ADR 0001)"
-assert_eq "$(service_key $C cache image)" "redis:7-bookworm" "cache stays until stage 2 (#30)"
-grep -q '^  REDIS_URL: redis://cache$' $C && ok "REDIS_URL stays until stage 2 (#30)" || fail "REDIS_URL stays until stage 2 (#30)"
+# No cache to wait for: Solid Queue lives in the app's database (stage 2, #30; test/state-services.sh).
+assert_eq "$(service_key $C worker cache)" "" "worker doesn't depend on a cache service"
 assert_eq "$(grep -i -n sidekiq $C 2>&1 || true)" "" "the compose file no longer mentions Sidekiq"
 
 # ── summary ───────────────────────────────────────────────────────────────────

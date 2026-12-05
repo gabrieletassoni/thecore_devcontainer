@@ -4,14 +4,14 @@
 # Needs a real Docker daemon: the bug it covers (a compose network deleted
 # while the project's containers were stopped) only exists in the daemon.
 # Every project it creates is named heal-test-*, and removed on exit.
-# TEST_IMAGE overrides the image (default: redis:7-bookworm, already pulled
-# by every devcontainer of the stack, so the test needs no network).
+# TEST_IMAGE overrides the image (default: postgres:15-bookworm, already pulled
+# by every devcontainer of the stack and by the deploy, so the test needs no network).
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SCRIPT="$PWD/.devcontainer/heal-stale-containers.sh"
-IMAGE="${TEST_IMAGE:-redis:7-bookworm}"
+IMAGE="${TEST_IMAGE:-postgres:15-bookworm}"
 PASS=0; FAIL=0
 
 ok() { echo "  ok: $1"; PASS=$((PASS + 1)); }

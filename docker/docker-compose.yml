@@ -11,7 +11,6 @@ x-vars: &vars
   RAILS_LOG_TO_STDOUT: "true"
   RAILS_RELATIVE_URL_ROOT: /
   RAILS_SERVE_STATIC_FILES: "true"
-  REDIS_URL: redis://cache
   DATABASE_URL: postgres://postgres:postgres@db/postgres?pool=${DATABASE_POOL:-30}
   ALLOW_MULTISESSIONS: "true"
   RAILS_MAX_THREADS: ${RAILS_MAX_THREADS:-5}
@@ -54,25 +53,6 @@ services:
       test: "pg_isready -U postgres"
       timeout: 3s
 
-  # Redis 7, the same server the devcontainers run. The image's anonymous /data volume keeps the RDB
-  # snapshots, and `up -d` reuses it when it recreates the container, so the queue survives a deploy;
-  # only removing that volume (`down -v`, `up -V`) empties it (ADR 0007).
-  cache:
-    image: redis:7-bookworm
-    command: redis-server
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-        mode: "non-blocking"
-    restart: unless-stopped
-    healthcheck: 
-      interval: 1s
-      retries: 30
-      test: "redis-cli ping"
-      timeout: 3s
-
   backend:
     image: ${IMAGE_TAG_BACKEND}
     logging:
@@ -84,8 +64,6 @@ services:
     restart: unless-stopped
     depends_on:
       db:
-        condition: service_healthy
-      cache:
         condition: service_healthy
     entrypoint: /bin/thecore_container/entrypoint.sh
     # The installation's own .env (set by docker-deploy.sh), so an app can read variables of its
@@ -117,8 +95,6 @@ services:
     restart: unless-stopped
     depends_on:
       db:
-        condition: service_healthy
-      cache:
         condition: service_healthy
       backend:
         condition: service_healthy
