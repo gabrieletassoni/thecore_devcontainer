@@ -27,7 +27,7 @@ thecore_devcontainer/
 │   └── docker-push.sh      # Pushes built images to Docker Hub (sourced only by build-image)
 ├── docker/                 # Production runtime configs
 │   ├── Dockerfile          # (unused base; actual builds use root Dockerfiles)
-│   ├── docker-compose.yml  # Production services: db, cache, backend, worker
+│   ├── docker-compose.yml  # Production services: db, backend, worker
 │   ├── docker-compose.net.yml  # Adds nginx-proxy + Let's Encrypt support
 │   ├── docker-compose.build.yml
 │   ├── installation-secrets.sh  # Keeps SECRET_KEY_BASE in the host's secrets.env (ADR 0004), run by docker-deploy.sh
@@ -55,7 +55,7 @@ thecore_devcontainer/
 │   ├── heal-stale-containers.sh  # initializeCommand, on the host: removes the project's containers left on a deleted network (ADR 0005); canonical copy of the one every Thecore app carries
 │   ├── docker-socket-gid.sh      # initializeCommand, on the host: writes the docker.sock gid to .devcontainer/.env for compose's group_add (ADR 0006); canonical copy
 │   └── library-scripts/
-├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host, 0007 cache runs Redis 7)
+├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host, 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
 ├── test/                   # Shell test suites (see `docs/agents/testing.md`)
 ├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger
 ├── .github/workflows/trivy.yml # Trivy scan of the published images (see `docs/agents/security-scanning.md`)

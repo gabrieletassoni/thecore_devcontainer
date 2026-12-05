@@ -11,7 +11,7 @@ Thecore release/3 moves every background job from Sidekiq to Solid Queue in one 
 - `start_period: 120s` covers the Rails boot before the first heartbeat, `timeout: 10s` covers `bundle exec` plus one query.
 - `stop_grace_period: 30s`: on SIGTERM the supervisor waits Solid Queue's `shutdown_timeout` (5 s) for its processes, the workers as long for running jobs, then they deregister and unfinished jobs go back to the queue. Docker's 10 s default left no room for the deregistering.
 - `entrypoint-sidekiq.sh` stays as a one-line `exec` of `entrypoint-jobs.sh`, for installer compose files written by hand that still point at it; their `sidekiqmon` healthcheck has to change to `healthcheck-jobs.sh` by hand.
-- `cache` and `REDIS_URL` stay until stage 2 (GitHub #30).
+- `cache` and `REDIS_URL` stay until stage 2 (GitHub #30). *(Done: ADR 0009 removed them.)*
 
 ## Consequences
 
