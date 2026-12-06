@@ -1,5 +1,7 @@
 #!/bin/bash -e
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
 echo "Getting current version"
 VERSION=$(tr -d '\n' < version)
 
@@ -56,6 +58,13 @@ fi
 
 echo "HOSTFILE: $HOSTFILE"
 
+# Labs (TARGETENV=dev) must store each Initial administrator's password in GitLab (ADR 0010):
+# without the token, fail before deploying any customer.
+if [[ "${TARGETENV}" == "dev" && -z "${LABS_CREDENTIALS_TOKEN:-}" ]]; then
+    echo "ERROR! LABS_CREDENTIALS_TOKEN is not set: a Labs deploy must store its admin password in GitLab (ADR 0010)" >&2
+    exit 4
+fi
+
 DEPTARGETS="vendor/deploytargets"
 if ! [ -d $DEPTARGETS ]
 then
@@ -104,6 +113,14 @@ do
                 docker system prune -f
                 docker logout $CI_REGISTRY
                 rm -rf $TARGET_DIR"
+            # Labs (TARGETENV=dev): the Initial administrator's password lives in GitLab (ADR 0010).
+            if [[ "${TARGETENV}" == "dev" ]]; then
+                if [[ "${DRY_RUN:-}" == "1" ]]; then
+                    echo "[DRY-RUN] labs-admin-credentials.sh $CUSTOMER"
+                else
+                    bash "$SCRIPT_DIR/labs-admin-credentials.sh" "$CUSTOMER" || exit 4
+                fi
+            fi
         done
     fi
 done
