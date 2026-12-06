@@ -10,6 +10,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 bash test/build-image.sh            # bin/build-image tagging, build-arg, push, hooks (docker mocked)
 bash test/deploy-env-passthrough.sh # customer .env reaches backend/worker (needs the docker compose CLI)
 bash test/installation-secrets.sh   # host secrets.env: adopt, rotate, expire (docker mocked)
+bash test/labs-admin-credentials.sh # Labs admin password in GitLab variables, docker-deploy.sh calls it on TARGETENV=dev only (curl and ssh mocked)
 bash test/version-pins.sh           # Ruby patch pinned in Dockerfile.common, Rails >= 8.1.4.1, < 8.2 in Dockerfile.dev
 bash test/ci-versions-drift.sh     # bin/check-ci-versions on fixture trees: postgres image / Ruby drift from versions.yml fails naming both, unpinned services ignored (CI runs it too)
 bash test/security-scan.sh         # build runs nightly; Trivy fail gate only after it, reads .trivyignore.yaml (entries expire, say why)
