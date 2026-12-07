@@ -113,7 +113,7 @@ assert_eq "$rc" "0" "exits 0"
 curl_log=$(cat "$FAKE_LOG/curl.log")
 posted=$(sed -n 's/^value=//p' "$FAKE_LOG/curl.stdin")
 set_pw=$(sed -n 's/^SET //p' "$FAKE_LOG/ssh.stdin")
-assert_eq "$(grep -n '' "$FAKE_LOG/curl.log" | grep -m1 'POST' | cut -d: -f1)" "2" "the variable is created right after the lookup"
+assert_eq "$(awk '/^POST/ { print NR; exit }' "$FAKE_LOG/curl.log")" "2" "the variable is created right after the lookup"
 assert_contains "$curl_log" "POST" "creates the variable"
 assert_contains "$curl_log" "key=LABS_ADMIN_PASSWORD_MYTASK3DEV_IMAS" "with the installation's key"
 assert_contains "$curl_log" "masked=true" "masked"
