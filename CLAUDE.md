@@ -64,6 +64,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 - Never use a `dependabot.yml` version-update config; pin Trivy's actions by commit SHA; never bypass secret push protection — remove and rotate the secret.
 - The `worker` runs Solid Queue (`bin/jobs`), never Sidekiq; its healthcheck reads this container's heartbeats in `solid_queue_processes` with the `pg` gem only (ADR 0008, `test/worker-jobs.sh`).
 - The deploy stack has no `cache` and no `REDIS_URL`: PostgreSQL is its only state service (Solid Queue and Solid Cable live in the app's database; ADR 0009, `test/state-services.sh`).
+- `docker-deploy.sh` cleans up with `docker image prune -f` only, never a prune or removal of containers: a shared Docker host (Labs) has other installations' deploys in flight (#34, `test/deploy-image-prune.sh`).
 - All entrypoint steps (seed, asset clobber, asset precompile) run unconditionally on every start — seed tasks must be idempotent.
 - Entrypoints never print credentials: `DATABASE_URL` is logged with its password masked (`postgres://user:***@host/db`, `test/worker-jobs.sh` checks every `docker/*.sh`).
 
