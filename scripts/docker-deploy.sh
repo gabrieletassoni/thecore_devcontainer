@@ -110,7 +110,9 @@ do
                 SECRETS_FILE=\$(bash installation-secrets.sh $CUSTOMER) || exit 3
                 set -a; . \"\$SECRETS_FILE\"; set +a
                 docker compose -f docker-compose.yml -f docker-compose.net.yml --env-file $CUSTOMER up -d --remove-orphans --no-build || exit 2
-                docker system prune -f
+                # Dangling images only: never containers. On a shared host another installation's
+                # overlapping deploy has Created containers waiting on its backend (issue #34).
+                docker image prune -f
                 docker logout $CI_REGISTRY
                 rm -rf $TARGET_DIR"
             # Labs (TARGETENV=dev): the Initial administrator's password lives in GitLab (ADR 0010).

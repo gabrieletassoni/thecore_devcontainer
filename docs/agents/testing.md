@@ -9,6 +9,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 ```bash
 bash test/build-image.sh            # bin/build-image tagging, build-arg, push, hooks (docker mocked)
 bash test/deploy-env-passthrough.sh # customer .env reaches backend/worker (needs the docker compose CLI)
+bash test/deploy-image-prune.sh    # docker-deploy.sh prunes only dangling images after each compose up, never containers of a concurrent deploy (#34)
 bash test/installation-secrets.sh   # host secrets.env: adopt, rotate, expire (docker mocked)
 bash test/labs-admin-credentials.sh # Labs admin password in GitLab variables, docker-deploy.sh calls it on TARGETENV=dev only (curl and ssh mocked)
 bash test/version-pins.sh           # Ruby patch pinned in Dockerfile.common, Rails >= 8.1.4.1, < 8.2 in Dockerfile.dev
