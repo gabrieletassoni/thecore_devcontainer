@@ -27,6 +27,7 @@ jobs:
         image: [thecore-common, vscode-devcontainers-thecore, thecore]
     steps:
       # Actions pinned to commit SHAs: the aquasecurity action tags were hijacked in March 2026.
+      # `version` must equal the ATOM CI line's ATOM_CI_TRIVY_VERSION (bin/check-ci-versions).
       - name: Scan for the Security tab
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
