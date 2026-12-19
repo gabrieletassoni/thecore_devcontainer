@@ -1,0 +1,23 @@
+# Default build context exclusions, used by docker-build.sh only when the
+# project has no .dockerignore of its own (#27). Never exclude vendor/bundle
+# (the bundle path inside the image) or vendor/custombuilds (CUSTOMBUILDDIR).
+.git
+.devcontainer
+.claude
+.vscode
+.github
+.gitlab
+docs
+vendor/external
+vendor/submodules
+vendor/hosts
+vendor/atoms
+vendor/deploytargets
+**/.env*
+log/*
+!log/.keep
+tmp/*
+!tmp/.keep
+coverage
+test/reports
+spec/reports

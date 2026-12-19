@@ -1,6 +1,6 @@
 FROM gabrieletassoni/thecore:3
 
-# Copy the Rails Appplication leaving out the .dockrignored file
+# Copy the Rails Appplication leaving out what .dockerignore excludes (docker-build.sh provides a default one)
 ADD . /app
 
 SHELL ["/bin/bash", "-c"]
