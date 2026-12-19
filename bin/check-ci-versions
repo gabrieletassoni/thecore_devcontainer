@@ -12,8 +12,9 @@
 #
 # Usage: bin/check-ci-versions [--root DIR] [--versions FILE]
 #   --root      repository to check (default: this repository)
-#   --versions  local versions.yml (default: fetched from ATOM_CI_VERSIONS_URL, which defaults to
-#               atom-ci/v3's ci/versions.yml on raw.githubusercontent.com)
+#   --versions  local versions.yml (default: ATOM_CI_VERSIONS_FILE when set, else fetched from
+#               ATOM_CI_VERSIONS_URL, which defaults to atom-ci/v3's ci/versions.yml on
+#               raw.githubusercontent.com). scripts/image-sbom.sh reads the same two variables.
 # Exit: 0 aligned, 1 drift, 2 versions.yml unreadable.
 
 require 'net/http'
@@ -24,7 +25,7 @@ require 'yaml'
 DEFAULT_URL = 'https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml'
 
 root = File.expand_path('..', __dir__)
-versions_file = nil
+versions_file = ENV.fetch('ATOM_CI_VERSIONS_FILE', '').then { |f| f.empty? ? nil : f }
 OptionParser.new do |o|
   o.on('--root DIR') { |v| root = File.expand_path(v) }
   o.on('--versions FILE') { |v| versions_file = v }

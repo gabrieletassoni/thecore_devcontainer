@@ -106,6 +106,11 @@ run_check "$tree"
 expect_drift "a different postgres image fails naming service and both versions" \
   "docker/docker-compose.yml" "db" "postgres:16-bookworm" "postgres:15-bookworm" "ATOM_CI_POSTGRES_IMAGE"
 
+echo "ATOM_CI_VERSIONS_FILE, the variable scripts/image-sbom.sh reads, works like --versions"
+RC=0
+OUT=$(ATOM_CI_VERSIONS_FILE="$WORK/versions.yml" bin/check-ci-versions --root "$tree" 2>&1) || RC=$?
+expect_drift "the line's versions come from ATOM_CI_VERSIONS_FILE when set" "$WORK/versions.yml" "postgres:16-bookworm"
+
 echo "Ruby drift"
 tree=$(make_tree ruby-drift)
 sed -i 's/ruby:3.3.14-bookworm/ruby:3.3.10-bookworm/' "$tree/Dockerfile.common"
