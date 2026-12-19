@@ -67,8 +67,13 @@ RUN apt -y install --no-install-recommends \
         
 RUN apt autoremove -y && apt clean -y \
     && rm -rf /var/lib/apt/lists/* && rm -rf /var/cache/apt/archives \
-    && rm -rf /usr/share/doc/ && rm -rf /usr/share/man/ 
-    
+    && find /usr/share/doc -mindepth 1 ! -type d ! -xtype d ! -name copyright -delete \
+    && find /usr/share/doc -mindepth 1 -type d -empty -delete \
+    && rm -rf /usr/share/man/
+
+    # Keep /usr/share/doc/*/copyright, like os/01_nodoc: they are the OS packages'
+    # only licence data, read by SBOM and licence scanners (#28, test/debian-copyright-kept.sh).
+    # Symlinks to directories stay: a package's doc dir can point at another package's.
     # && rm -rf /usr/share/locale/
 
 ENV LC_ALL=en_US.UTF-8

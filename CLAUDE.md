@@ -52,13 +52,14 @@ Keep `CLAUDE.md`, or the `docs/agents/` file it points to, accurate whenever the
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh` needs a running docker daemon; `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
+Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh` and `debian-copyright-kept.sh` need a running docker daemon; `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
 
 ### Rules that always apply
 
 - Ruby and Rails never float: `Dockerfile.common`'s `FROM` names the full Ruby patch, equal to the host apps' `.ruby-version`, and `Dockerfile.dev` installs Rails `~> 8.1.4, >= 8.1.4.1`; bump both by hand together with the apps (ADR 0003, `test/version-pins.sh`). The Ruby patch and the compose `postgres` image also equal the ATOM CI line's `ci/versions.yml` (thecore `atom-ci/v3`): `bin/check-ci-versions` fails CI on drift, so bump the line and this repo together.
 - `SECRET_KEY_BASE` never goes in an installation's `.env` file: it lives in the Docker host's `secrets.env` (ADR 0004).
 - A Labs deploy (`TARGETENV=dev`) keeps the Initial administrator's password in the GitLab group `installations/labs` and fails without `LABS_CREDENTIALS_TOKEN`; customer deploys never touch it (ADR 0010, `test/labs-admin-credentials.sh`).
+- The base image keeps `/usr/share/doc/*/copyright` (the OS packages' only licence data, read by SBOM and licence scanners): clean `/usr/share/doc` around them, never `rm -rf` it (#28, `test/debian-copyright-kept.sh`).
 - `ulimits: nofile` must live in the compose file, never a `Dockerfile` `RUN ulimit` (ADR 0001).
 - `.devcontainer/heal-stale-containers.sh` is the canonical copy: change it here, run `test/heal-stale-containers.sh`, then copy it everywhere (ADR 0005). Same for `.devcontainer/docker-socket-gid.sh` with `test/docker-socket-gid.sh` (ADR 0006).
 - Never use a `dependabot.yml` version-update config; pin Trivy's actions by commit SHA; never bypass secret push protection — remove and rotate the secret.

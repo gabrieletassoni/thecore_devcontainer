@@ -4,7 +4,7 @@
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`, in `.github/workflows/ci-versions.yml`), so run them by hand before pushing. Only `heal-stale-containers.sh` needs a running docker daemon; `worker-jobs.sh` needs a PostgreSQL server:
+Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`, in `.github/workflows/ci-versions.yml`), so run them by hand before pushing. Only `heal-stale-containers.sh` and `debian-copyright-kept.sh` need a running docker daemon; `worker-jobs.sh` needs a PostgreSQL server:
 
 ```bash
 bash test/build-image.sh            # bin/build-image tagging, build-arg, push, hooks (docker mocked)
@@ -20,6 +20,7 @@ bash test/state-services.sh        # deploy stack is db, backend, worker: no cac
 bash test/thecore-app-dir.sh        # scripts/thecore-app-dir.sh finds the app under /workspaces/app or /workspaces/project/backend; .bashrc hardcodes neither
 bash test/thecore-motd.sh           # scripts/thecore-motd.sh finds the scaffold marker under /workspaces/app and /workspaces/project/backend
 bash test/gem-compile.sh            # scripts/gem-compile.sh pushes the built gem to rubygems.org or to GITLAB_GEM_REPO_TARGET (gem mocked)
+bash test/debian-copyright-kept.sh  # Dockerfile.common's doc cleanup keeps every /usr/share/doc/*/copyright (OS licences for SBOM and Trivy), drops other docs and man, on a minimal debian:bookworm layer (needs docker; DOCKER="sudo docker") (#28)
 bash test/heal-stale-containers.sh  # .devcontainer/heal-stale-containers.sh against real compose projects named heal-test-* (needs docker, ~5s)
 bash test/docker-socket-gid.sh      # .devcontainer/docker-socket-gid.sh writes the socket's gid to .env, compose's group_add picks it up or falls back to 996 (needs the docker compose CLI)
 ```
