@@ -24,7 +24,9 @@ Configured in the GitHub repository settings, plus one workflow:
   cron against the weekly image, so every Debian fix published mid-week left it red for days.
   Most findings are fixed by that rebuild or by raising the pinned Ruby patch. Its actions are
   pinned to commit SHAs, since the `aquasecurity` action tags were hijacked in March 2026: bump
-  them by SHA.
+  them by SHA. The Trivy release they install (`version:`) is the ATOM CI line's
+  `ATOM_CI_TRIVY_VERSION` (`ci/versions.yml` on thecore `atom-ci/v3`, image by digest there):
+  `bin/check-ci-versions` fails on any other, so bump Trivy on the line first, then here.
 - **Accepted findings** (`.trivyignore.yaml`): CVEs a rebuild cannot fix because upstream has not
   released the fix yet (e.g. Go modules inside Docker's `docker-buildx`/`docker-compose` plugins).
   Only the fail gate reads it; the Security tab keeps showing them. Each entry is scoped to the
