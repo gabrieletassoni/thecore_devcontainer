@@ -108,6 +108,12 @@ printf 'variables:\n  ATOM_CI_TRIVY_VERSION: "0.75.0"\n  ATOM_CI_TRIVY_IMAGE: "%
 run_build ATOM_CI_TRIVY_IMAGE= ATOM_CI_VERSIONS_FILE="$WORK/versions.yml"
 if [ "$RC" -eq 0 ] && [ "$(grep -c "^run .*$TRIVY" "$DOCKER_LOG" || true)" -eq 2 ]; then ok "without ATOM_CI_TRIVY_IMAGE, the pin is read from versions.yml"
 else fail "pin not read from versions.yml ($RC): $(cat "$WORK/out.log")"; fi
+OTHER="aquasec/trivy:0.75.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+printf 'variables:\n  ATOM_CI_TRIVY_IMAGE: "%s"\n' "$OTHER" > "$WORK/versions-url.yml"
+run_build ATOM_CI_TRIVY_IMAGE= ATOM_CI_VERSIONS_URL="file://$WORK/versions-url.yml"
+if [ "$RC" -eq 0 ] && [ "$(grep -c "^run .*$OTHER" "$DOCKER_LOG" || true)" -eq 2 ]; then
+  ok "ATOM_CI_VERSIONS_URL, the drift check's variable, names where the line's versions are"
+else fail "pin not read from ATOM_CI_VERSIONS_URL ($RC): $(cat "$WORK/out.log")"; fi
 printf 'variables:\n  ATOM_CI_RUBY_VERSION: "3.3.14"\n' > "$WORK/versions-no-trivy.yml"
 run_build ATOM_CI_TRIVY_IMAGE= ATOM_CI_VERSIONS_FILE="$WORK/versions-no-trivy.yml"
 if [ "$RC" -ne 0 ] && ! grep -q '^run ' "$DOCKER_LOG"; then ok "a line without a Trivy pin fails the build"; else fail "build passed without a Trivy pin"; fi

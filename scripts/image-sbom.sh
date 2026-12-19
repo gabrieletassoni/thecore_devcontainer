@@ -14,8 +14,9 @@
 # `security-reports`.
 #
 # Trivy is the line's pin, never a second one: ATOM_CI_TRIVY_IMAGE (set by the ci/versions.yml
-# include), else read from ATOM_CI_VERSIONS_FILE, else from the line's ci/versions.yml at
-# ATOM_CI_LINE_REF (default atom-ci/v3). It must be pinned by digest. Registry credentials reach
+# include), else read from ATOM_CI_VERSIONS_FILE, else from ATOM_CI_VERSIONS_URL (default: atom-ci/v3's
+# ci/versions.yml on raw.githubusercontent.com), the same two variables as bin/check-ci-versions.
+# It must be pinned by digest. Registry credentials reach
 # Trivy as TRIVY_USERNAME / TRIVY_PASSWORD in the environment (CI_REGISTRY_USER /
 # CI_REGISTRY_PASSWORD), never on a command line. The vulnerability DB is cached in the docker
 # volume thecore-trivy-cache.
@@ -36,7 +37,7 @@ trivy_image() {
     if [ -n "${ATOM_CI_VERSIONS_FILE:-}" ]; then
       versions=$(cat "$ATOM_CI_VERSIONS_FILE")
     else
-      versions=$(curl -fsSL "https://raw.githubusercontent.com/gabrieletassoni/thecore/${ATOM_CI_LINE_REF:-atom-ci/v3}/ci/versions.yml")
+      versions=$(curl -fsSL "${ATOM_CI_VERSIONS_URL:-https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml}")
     fi
     image=$(sed -nE 's/^[[:space:]]*ATOM_CI_TRIVY_IMAGE:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' <<< "$versions" | head -n 1)
   fi
@@ -53,7 +54,7 @@ if ! TRIVY=$(trivy_image); then
 fi
 
 export TRIVY_USERNAME="${CI_REGISTRY_USER:-}" TRIVY_PASSWORD="${CI_REGISTRY_PASSWORD:-}"
-trivy() {
+run_pinned_trivy() {
   docker run --rm --network host -e TRIVY_USERNAME -e TRIVY_PASSWORD -e TRIVY_INSECURE \
     -v thecore-trivy-cache:/root/.cache/trivy "$TRIVY" image --quiet --image-src remote "$@"
 }
@@ -62,7 +63,7 @@ mkdir -p "$OUT_DIR/sbom" "$OUT_DIR/security-reports"
 sbom="image-$repo-$tag.cdx.json"
 tmp="$OUT_DIR/sbom/.$sbom.tmp"
 echo "Image SBOM of $IMAGE with $TRIVY"
-if ! trivy --format cyclonedx "$IMAGE" > "$tmp" \
+if ! run_pinned_trivy --format cyclonedx "$IMAGE" > "$tmp" \
   || ! digest_ref=$(ruby -rjson -e '
       bom = JSON.parse(File.read(ARGV[0]))
       exit 1 unless bom["bomFormat"] == "CycloneDX"
@@ -79,7 +80,7 @@ echo "Image SBOM: sbom/$sbom ($digest_ref)"
 
 scan="trivy-image-$repo.json"
 echo "Vulnerability scan of $digest_ref (a Security report, never blocking)"
-if trivy --format json --scanners vuln "$digest_ref" > "$OUT_DIR/security-reports/.$scan.tmp" \
+if run_pinned_trivy --format json --scanners vuln "$digest_ref" > "$OUT_DIR/security-reports/.$scan.tmp" \
   && [ -s "$OUT_DIR/security-reports/.$scan.tmp" ]; then
   mv "$OUT_DIR/security-reports/.$scan.tmp" "$OUT_DIR/security-reports/$scan"
   echo "Security report: security-reports/$scan"

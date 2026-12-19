@@ -30,8 +30,8 @@ Configured in the GitHub repository settings, plus one workflow:
 - **Image SBOM and scan of host images** (#26, thecore ADR 0016 and 0015): `scripts/docker-build.sh`,
   right after pushing a host (or frontend) image, runs `scripts/image-sbom.sh`. With the Trivy pinned
   on the ATOM CI line (`ATOM_CI_TRIVY_IMAGE` from the host's `ci/versions.yml` include; without it,
-  read from `ATOM_CI_VERSIONS_FILE` or the line's `ci/versions.yml` at `ATOM_CI_LINE_REF`, default
-  `atom-ci/v3`; refused unless pinned by digest) it reads the pushed tag from the registry
+  read from `ATOM_CI_VERSIONS_FILE` or from `ATOM_CI_VERSIONS_URL`, default the line's `ci/versions.yml`
+  on `atom-ci/v3`, the same two variables as `bin/check-ci-versions`; refused unless pinned by digest) it reads the pushed tag from the registry
   (`--image-src remote`, credentials as `TRIVY_USERNAME`/`TRIVY_PASSWORD` in the environment) and
   writes `sbom/image-<repo>-<version>.cdx.json` (CycloneDX 1.7, OS package licences thanks to #28)
   with its `.sha256`, then scans the digest that SBOM records into
