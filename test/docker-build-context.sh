@@ -33,6 +33,20 @@ make_project() {
   touch "$dir/log/.keep" "$dir/tmp/.keep"
 }
 
+# The image SBOM step after the push (#26, covered by test/image-sbom.sh): Trivy runs are answered
+# with a minimal CycloneDX BOM (the SBOM run) or an empty scan, shaped as the real Trivy's.
+cat > "$WORK/fake-trivy" << 'EOF'
+#!/bin/bash
+ref="${*: -1}"
+case "$*" in
+  *"--format cyclonedx"*) printf '{"bomFormat":"CycloneDX","specVersion":"1.7","metadata":{"component":{"properties":[{"name":"aquasecurity:trivy:RepoDigest","value":"%s@sha256:%064d"}]}},"components":[]}\n' "${ref%:*}" 0 ;;
+  *) printf '{"SchemaVersion":2,"ArtifactName":"%s","Results":[]}\n' "$ref" ;;
+esac
+EOF
+chmod +x "$WORK/fake-trivy"
+export FAKE_TRIVY=$WORK/fake-trivy
+export ATOM_CI_TRIVY_IMAGE="aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa"
+
 # ── mocked docker ─────────────────────────────────────────────────────────────
 MOCK=$WORK/mock; mkdir -p "$MOCK"
 cat > "$MOCK/docker" << 'EOF'
@@ -47,6 +61,7 @@ case "$1" in
     for p in $MOCK_EXPORT_LISTING; do mkdir -p "$root/$(dirname "$p")"; touch "$root/$p"; done
     (cd "$root" && tar -cf - .)
     rm -rf "$root" ;;
+  run) exec "$FAKE_TRIVY" "$@" ;;
 esac
 exit 0
 EOF
@@ -124,7 +139,7 @@ if [ -n "$REAL" ]; then
   cat > "$REAL/docker" << EOF
 #!/bin/bash
 echo "\$*" >> "\$DOCKER_LOG"
-case "\$1" in login|push) cat > /dev/null; exit 0 ;; image) [ "\$2" = push ] && exit 0 ;; esac
+case "\$1" in login|push) cat > /dev/null; exit 0 ;; image) [ "\$2" = push ] && exit 0 ;; run) [[ "\$*" == *aquasec/trivy* ]] && exec "\$FAKE_TRIVY" "\$@" ;; esac
 exec "$REAL/docker-real" "\$@"
 EOF
   chmod +x "$REAL/docker"

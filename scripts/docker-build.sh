@@ -51,3 +51,7 @@ echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER
 
 echo "Pushing Image $IMAGE_TAG_BACKEND"
 docker image push "${IMAGE_TAG_BACKEND}"
+
+# Image SBOM (blocking: no SBOM fails the job, so no release and no deploy follow) and Trivy scan
+# (never blocking) of the pushed image, for the release step to keep forever (#26, ADR 0016).
+"$SCRIPT_DIR/image-sbom.sh" "${IMAGE_TAG_BACKEND}"

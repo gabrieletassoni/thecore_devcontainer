@@ -27,6 +27,19 @@ Configured in the GitHub repository settings, plus one workflow:
   them by SHA. The Trivy release they install (`version:`) is the ATOM CI line's
   `ATOM_CI_TRIVY_VERSION` (`ci/versions.yml` on thecore `atom-ci/v3`, image by digest there):
   `bin/check-ci-versions` fails on any other, so bump Trivy on the line first, then here.
+- **Image SBOM and scan of host images** (#26, thecore ADR 0016 and 0015): `scripts/docker-build.sh`,
+  right after pushing a host (or frontend) image, runs `scripts/image-sbom.sh`. With the Trivy pinned
+  on the ATOM CI line (`ATOM_CI_TRIVY_IMAGE` from the host's `ci/versions.yml` include; without it,
+  read from `ATOM_CI_VERSIONS_FILE` or the line's `ci/versions.yml` at `ATOM_CI_LINE_REF`, default
+  `atom-ci/v3`; refused unless pinned by digest) it reads the pushed tag from the registry
+  (`--image-src remote`, credentials as `TRIVY_USERNAME`/`TRIVY_PASSWORD` in the environment) and
+  writes `sbom/image-<repo>-<version>.cdx.json` (CycloneDX 1.7, OS package licences thanks to #28)
+  with its `.sha256`, then scans the digest that SBOM records into
+  `security-reports/trivy-image-<repo>.json` (Trivy's own JSON). No SBOM fails the build job, so no
+  release and no deploy follow; a failed scan only leaves a warning. The host's release step (the
+  line's `ci/bin/gitlab-release store`) keeps the SBOM in the version's `sbom` package and the scan in
+  `security-reports`, both linked from the GitLab Release. The vulnerability DB is cached in the
+  docker volume `thecore-trivy-cache` of the runner's daemon.
 - **Accepted findings** (`.trivyignore.yaml`): CVEs a rebuild cannot fix because upstream has not
   released the fix yet (e.g. Go modules inside Docker's `docker-buildx`/`docker-compose` plugins).
   Only the fail gate reads it; the Security tab keeps showing them. Each entry is scoped to the
