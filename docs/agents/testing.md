@@ -13,7 +13,7 @@ bash test/deploy-image-prune.sh    # docker-deploy.sh prunes only dangling image
 bash test/installation-secrets.sh   # host secrets.env: adopt, rotate, expire (docker mocked)
 bash test/labs-admin-credentials.sh # Labs admin password in GitLab variables, docker-deploy.sh calls it on TARGETENV=dev only (curl and ssh mocked)
 bash test/version-pins.sh           # Ruby patch pinned in Dockerfile.common, Rails >= 8.1.4.1, < 8.2 in Dockerfile.dev
-bash test/ci-versions-drift.sh     # bin/check-ci-versions on fixture trees: postgres image / Ruby drift from versions.yml fails naming both, unpinned services ignored (CI runs it too)
+bash test/ci-versions-drift.sh     # bin/check-ci-versions on fixture trees: postgres image / Ruby / Trivy (workflow `version:`, `aquasec/trivy` digest) drift from versions.yml fails naming both, unpinned services ignored, no Trivy check while the line pins none (CI runs it too)
 bash test/security-scan.sh         # build runs nightly; Trivy fail gate only after it, reads .trivyignore.yaml (entries expire, say why)
 bash test/worker-jobs.sh            # worker runs bin/jobs; healthcheck on Solid Queue heartbeats against a real PostgreSQL (WORKER_JOBS_TEST_PG, default db:5432; needs ruby + pg gem), compose stop_grace_period (ADR 0008), entrypoints mask DATABASE_URL's password
 bash test/state-services.sh        # deploy stack is db, backend, worker: no cache, no Redis, no REDIS_URL, also as `docker compose config` merges it; no file names the old cache server (ADR 0009)
