@@ -27,7 +27,8 @@ thecore_devcontainer/
 │   ├── version.sh          # Exports versioning variables (sourced only by build-image)
 │   └── docker-push.sh      # Pushes built images to Docker Hub (sourced only by build-image)
 ├── docker/                 # Production runtime configs
-│   ├── Dockerfile          # (unused base; actual builds use root Dockerfiles)
+│   ├── Dockerfile          # Default app Dockerfile (app-compile.sh fallback when the app has none)
+│   ├── dockerignore.default  # Build context exclusions docker-build.sh uses when the app has no .dockerignore (#27)
 │   ├── docker-compose.yml  # Production services: db, backend, worker
 │   ├── docker-compose.net.yml  # Adds nginx-proxy + Let's Encrypt support
 │   ├── docker-compose.build.yml
@@ -38,7 +39,8 @@ thecore_devcontainer/
 │   └── healthcheck-jobs.{sh,rb}  # Worker healthcheck on this container's Solid Queue heartbeats (ADR 0008)
 ├── scripts/                # Utility scripts copied into images at /usr/bin/
 │   ├── app-compile.sh      # Builds application Docker image
-│   ├── docker-build.sh     # Docker build wrapper
+│   ├── docker-build.sh     # Docker build wrapper (default .dockerignore, forbidden-path check)
+│   ├── image-forbidden-paths.sh # fails on vendor/external, vendor/submodules, .env* in an image
 │   ├── docker-deploy.sh    # Deploys to remote Docker hosts via SSH (DRY_RUN=1 supported)
 │   ├── gem-compile.sh      # Builds and pushes Ruby gems
 │   ├── thecore-app-dir.sh  # Prints the mounted app's folder (/workspaces/app or /workspaces/project/backend); used by ~/.bashrc (Dockerfile.dev)

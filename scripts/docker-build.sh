@@ -1,4 +1,6 @@
 #!/bin/bash -e
+set -eo pipefail
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 echo "Testing docker installation."
 docker version
 
@@ -13,7 +15,23 @@ CDELTA=./vendor/custombuilds/$(basename "$DIRS")/
 
 BUNDLE_ENV_FILE=$(mktemp)
 chmod 600 "$BUNDLE_ENV_FILE"
-trap 'rm -f "$BUNDLE_ENV_FILE"' EXIT
+DEFAULT_DOCKERIGNORE_CREATED=""
+cleanup() {
+  rm -f "$BUNDLE_ENV_FILE"
+  if [ -n "$DEFAULT_DOCKERIGNORE_CREATED" ]; then rm -f .dockerignore; fi
+}
+trap cleanup EXIT
+
+# Without a .dockerignore the whole checkout (vendor/external installers with
+# their .env, vendor/submodules, local files) would be ADDed to the image (#27).
+# A project's own .dockerignore is always kept as it is.
+if [ ! -f .dockerignore ]; then
+  DEFAULT_DOCKERIGNORE=/etc/thecore/docker/dockerignore.default
+  [ -f "$DEFAULT_DOCKERIGNORE" ] || DEFAULT_DOCKERIGNORE="$SCRIPT_DIR/../docker/dockerignore.default"
+  echo "No .dockerignore in the project: using $DEFAULT_DOCKERIGNORE"
+  cp "$DEFAULT_DOCKERIGNORE" .dockerignore
+  DEFAULT_DOCKERIGNORE_CREATED=1
+fi
 
 for var in $(compgen -v | grep '^BUNDLE_'); do
   printf 'export %s=%q\n' "$var" "${!var}" >> "$BUNDLE_ENV_FILE"
@@ -25,8 +43,11 @@ DOCKER_BUILDKIT=1 docker build -f "$DOCKERFILE_LOCATION" --no-cache --pull --net
     --build-arg "CI_COMMIT_TAG=$2" \
     --secret id=bundle_env,src="$BUNDLE_ENV_FILE" .
 
+echo "Checking $IMAGE_TAG_BACKEND for forbidden paths"
+"$SCRIPT_DIR/image-forbidden-paths.sh" "${IMAGE_TAG_BACKEND}"
+
 echo "Login at $CI_REGISTRY"
-echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
+echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
 
 echo "Pushing Image $IMAGE_TAG_BACKEND"
 docker image push "${IMAGE_TAG_BACKEND}"
