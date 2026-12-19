@@ -5,7 +5,10 @@
 # service whose literal image is one the line pins (an ATOM_CI_*_IMAGE key, matched by image
 # name) must use exactly that image, and Dockerfile.common's `FROM ruby:<version>-…` must use
 # ATOM_CI_RUBY_VERSION. Services the line doesn't pin (port-forward, selenium, ldap, images from
-# ${VARIABLES}) are ignored. See docs/agents/build-and-release.md.
+# ${VARIABLES}) are ignored. When the line pins Trivy (ATOM_CI_TRIVY_VERSION), every workflow step
+# that installs Trivy (aquasecurity/trivy-action or setup-trivy, unless skip-setup-trivy) must set
+# `version: v<that version>`; an aquasec/trivy image must be ATOM_CI_TRIVY_IMAGE, digest included.
+# See docs/agents/build-and-release.md.
 #
 # Usage: bin/check-ci-versions [--root DIR] [--versions FILE]
 #   --root      repository to check (default: this repository)
@@ -37,9 +40,9 @@ rescue StandardError => e
   exit 2
 end
 
-# "registry/name:tag" -> "registry/name" (a ':' before the last '/' is a registry port).
+# "registry/name:tag@sha256:…" -> "registry/name" (a ':' before the last '/' is a registry port).
 def image_name(ref)
-  ref.sub(%r{:[^/:]*\z}, '')
+  ref.sub(/@.*\z/, '').sub(%r{:[^/:]*\z}, '')
 end
 
 pinned = versions.select { |key, value| key.end_with?('_IMAGE') && value.is_a?(String) }
@@ -59,6 +62,29 @@ compose_files.each do |file|
     next if key.nil? || image == expected
 
     drifts << "#{file}: service #{service} uses #{image}, the ATOM CI line pins #{key}=#{expected}"
+  end
+end
+
+trivy_version = versions['ATOM_CI_TRIVY_VERSION']
+if trivy_version
+  Dir.glob('.github/workflows/*.{yml,yaml}', base: root).sort.each do |file|
+    workflow = YAML.safe_load_file(File.join(root, file), aliases: true) || {}
+    (workflow['jobs'] || {}).each do |job, spec|
+      steps = spec.is_a?(Hash) ? spec['steps'] : nil
+      Array(steps).each_with_index do |step, index|
+        next unless step.is_a?(Hash) && step['uses'].to_s.match?(%r{\Aaquasecurity/(trivy-action|setup-trivy)@})
+
+        with = step['with'] || {}
+        next if with['skip-setup-trivy'].to_s == 'true'
+
+        version = with['version'].to_s
+        next if version.delete_prefix('v') == trivy_version
+
+        drifts << "#{file}: job #{job}, step #{step['name'] || index + 1} installs Trivy " \
+                  "#{version.empty? ? 'without a version' : version}, " \
+                  "the ATOM CI line pins ATOM_CI_TRIVY_VERSION=#{trivy_version}"
+      end
+    end
   end
 end
 

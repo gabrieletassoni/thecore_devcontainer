@@ -21,7 +21,11 @@ variables:
   ATOM_CI_RUBY_VERSION: "3.3.14"
   ATOM_CI_JOB_IMAGE: "gabrieletassoni/vscode-devcontainers-thecore:3"
   ATOM_CI_RUBOCOP_VERSION: "1.93.0"
+  ATOM_CI_TRIVY_VERSION: "0.75.0"
+  ATOM_CI_TRIVY_IMAGE: "aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa"
 YAML
+# The line before it pinned Trivy: its Trivy keys are absent.
+grep -v TRIVY "$WORK/versions.yml" > "$WORK/versions-no-trivy.yml"
 
 # A tree shaped like this repository: deploy compose, devcontainer compose, Dockerfile.common.
 make_tree() {
@@ -50,6 +54,23 @@ services:
       context: ..
 YAML
   printf 'ARG X\nFROM ruby:3.3.14-bookworm\n' > "$dir/Dockerfile.common"
+  # The nightly Trivy gate: the action installs the Trivy release given as `version`.
+  mkdir -p "$dir/.github/workflows"
+  cat > "$dir/.github/workflows/trivy.yml" <<'YAML'
+jobs:
+  scan:
+    steps:
+      - name: Scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.75.0
+          image-ref: gabrieletassoni/thecore:3
+      - name: Gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.75.0
+          skip-setup-trivy: true
+YAML
   echo "$dir"
 }
 
@@ -112,6 +133,46 @@ YAML
 run_check "$tree"
 expect_drift "a pinned image under .devcontainer/ is checked too" \
   ".devcontainer/docker-compose.yml" "db" "postgres:14" "postgres:15-bookworm"
+
+echo "Trivy drift in a workflow"
+tree=$(make_tree trivy-drift)
+sed -i '0,/version: v0.75.0/s//version: v0.74.0/' "$tree/.github/workflows/trivy.yml"
+run_check "$tree"
+expect_drift "a trivy-action step on another Trivy fails naming file, step and both versions" \
+  ".github/workflows/trivy.yml" "Scan" "v0.74.0" "0.75.0" "ATOM_CI_TRIVY_VERSION"
+
+echo "Trivy action without a version"
+tree=$(make_tree trivy-unset)
+sed -i '0,/version: v0.75.0/{/version: v0.75.0/d}' "$tree/.github/workflows/trivy.yml"
+run_check "$tree"
+expect_drift "a trivy-action step that installs Trivy without a version fails (the action's default moves)" \
+  ".github/workflows/trivy.yml" "Scan" "ATOM_CI_TRIVY_VERSION"
+
+echo "Trivy image by tag only"
+tree=$(make_tree trivy-image)
+cat >> "$tree/.devcontainer/docker-compose.yml" <<'YAML'
+  trivy:
+    image: aquasec/trivy:0.75.0
+YAML
+run_check "$tree"
+expect_drift "an aquasec/trivy image without the pinned digest fails" \
+  ".devcontainer/docker-compose.yml" "trivy" "aquasec/trivy:0.75.0" "ATOM_CI_TRIVY_IMAGE"
+
+echo "Trivy image by the pinned digest"
+tree=$(make_tree trivy-image-pinned)
+cat >> "$tree/.devcontainer/docker-compose.yml" <<'YAML'
+  trivy:
+    image: aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa
+YAML
+run_check "$tree"
+expect_pass "the aquasec/trivy image pinned by the line's digest passes"
+
+echo "Line without a Trivy pin"
+tree=$(make_tree trivy-not-pinned)
+sed -i 's/version: v0.75.0/version: v0.74.0/' "$tree/.github/workflows/trivy.yml"
+RC=0
+OUT=$(bin/check-ci-versions --root "$tree" --versions "$WORK/versions-no-trivy.yml" 2>&1) || RC=$?
+expect_pass "Trivy is not checked while the line pins none"
 
 echo "Unreadable versions.yml"
 tree=$(make_tree no-versions)
