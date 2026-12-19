@@ -45,7 +45,7 @@ thecore_devcontainer/
 │   └── thecore-motd.sh     # Warns on shell login if the project's .devcontainer predates this image's extension version; called from ~/.bashrc (Dockerfile.dev)
 ├── os/                     # APT/dpkg config copied into images
 │   ├── 02nocache           # Disables APT caching
-│   └── 01_nodoc            # Skips doc installation via dpkg
+│   └── 01_nodoc            # Skips doc installation via dpkg, keeps copyright files
 ├── submodules/
 │   └── thecore_code_extension/  # VS Code extension (git submodule, branch release/3)
 ├── .devcontainer/          # VS Code devcontainer configuration
