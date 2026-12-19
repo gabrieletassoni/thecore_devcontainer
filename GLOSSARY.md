@@ -38,6 +38,7 @@ thecore_devcontainer/
 │   ├── app-compile.sh         # Builds application Docker image from within dev env
 │   ├── docker-build.sh        # Docker build + push wrapper (used in CI pipelines)
 │   ├── image-forbidden-paths.sh # fails on vendor/external, vendor/submodules, .env* in an image
+│   ├── image-sbom.sh          # image SBOM (blocking) + Trivy scan (never blocking) of the pushed image
 │   ├── docker-deploy.sh       # Multi-customer SSH deploy via docker compose
 │   └── gem-compile.sh         # Builds and pushes Ruby gems
 ├── docker/                    # Copied into images at /etc/thecore/docker/
@@ -119,9 +120,13 @@ Builds and pushes a Docker image inside a CI pipeline (GitLab CI context):
 - When the project has no `.dockerignore`, copies `/etc/thecore/docker/dockerignore.default` in for the build and removes it afterwards; a project's own `.dockerignore` is kept as it is (#27).
 - Before login and push, runs `image-forbidden-paths.sh` on the built image: the build fails, and nothing is pushed, if the image contains `vendor/external`, `vendor/submodules` or a `.env*` file (#27).
 - Logs in to `$CI_REGISTRY` and pushes.
+- After the push, the image SBOM step: runs `image-sbom.sh` on the pushed tag (#26).
 
 ### `image-forbidden-paths.sh`
 `image-forbidden-paths.sh IMAGE` lists the image filesystem with `docker create` + `docker export` (never starts it, needs no shell inside it) and exits 1 naming any `vendor/external`, `vendor/submodules` or `.env*` path (empty directories included); gem, node and system files (`vendor/bundle`, `node_modules`, `usr/`) are ignored. Prints paths only, never contents.
+
+### `image-sbom.sh`
+`image-sbom.sh IMAGE:TAG`, the image SBOM step of `docker-build.sh` (#26, thecore ADR 0016): with the Trivy the ATOM CI line pins by digest (`ATOM_CI_TRIVY_IMAGE`, else read from `ATOM_CI_VERSIONS_FILE` or `ATOM_CI_VERSIONS_URL`, the same variables as `bin/check-ci-versions`), writes the CycloneDX 1.7 **image SBOM** of the pushed tag as the registry serves it (`sbom/image-<repo>-<tag>.cdx.json` + `.sha256`; missing = the build fails) and Trivy's vulnerability scan of the digest it records (`security-reports/trivy-image-<repo>.json`, a Security report, never blocking: OS packages are never gated, ADR 0015).
 
 ### `app-compile.sh`
 Run from inside a Thecore Rails app repo to build its application image:

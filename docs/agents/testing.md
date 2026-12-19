@@ -4,7 +4,7 @@
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`, in `.github/workflows/ci-versions.yml`), so run them by hand before pushing. Only `heal-stale-containers.sh` and `debian-copyright-kept.sh` need a running docker daemon (`docker-build-context.sh` uses one for its last part when available); `worker-jobs.sh` needs a PostgreSQL server:
+Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`, in `.github/workflows/ci-versions.yml`), so run them by hand before pushing. Only `heal-stale-containers.sh` and `debian-copyright-kept.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server:
 
 ```bash
 bash test/build-image.sh            # bin/build-image tagging, build-arg, push, hooks (docker mocked)
@@ -13,9 +13,9 @@ bash test/deploy-image-prune.sh    # docker-deploy.sh prunes only dangling image
 bash test/installation-secrets.sh   # host secrets.env: adopt, rotate, expire (docker mocked)
 bash test/labs-admin-credentials.sh # Labs admin password in GitLab variables, docker-deploy.sh calls it on TARGETENV=dev only (curl and ssh mocked)
 bash test/version-pins.sh           # Ruby patch pinned in Dockerfile.common, Rails >= 8.1.4.1, < 8.2 in Dockerfile.dev
-bash test/ci-versions-drift.sh     # bin/check-ci-versions on fixture trees: postgres image / Ruby / Trivy (workflow `version:`, `aquasec/trivy` digest) drift from versions.yml fails naming both, unpinned services ignored, no Trivy check while the line pins none (CI runs it too)
+bash test/ci-versions-drift.sh     # bin/check-ci-versions on fixture trees: postgres image / Ruby / Trivy (workflow `version:`, `aquasec/trivy` digest) drift from versions.yml fails naming both, unpinned services ignored, no Trivy check while the line pins none, `ATOM_CI_VERSIONS_FILE` read like `--versions` (CI runs it too)
 bash test/docker-build-context.sh  # docker-build.sh: default .dockerignore only when the project has none, forbidden-path check blocks the push (docker mocked; then a real fixture build, skipped without a daemon)
-bash test/image-sbom.sh           # docker-build.sh after the push: CycloneDX 1.7 image SBOM + .sha256 of the pushed tag and Trivy scan of the digest it records, Trivy = the line's digest pin (env or versions.yml), no SBOM fails, scan never fails, password never on a command line (docker mocked; then a real build pushed to a throwaway registry:2 scanned by the real Trivy, skipped without a daemon; DOCKER="sudo docker")
+bash test/image-sbom.sh           # docker-build.sh after the push: CycloneDX 1.7 image SBOM + .sha256 of the pushed tag and Trivy scan of the digest it records, Trivy = the line's digest pin (env, `ATOM_CI_VERSIONS_FILE` or `ATOM_CI_VERSIONS_URL`), no SBOM fails, scan never fails, password never on a command line (docker mocked; then a real build pushed to a throwaway registry:2 scanned by the real Trivy, skipped without a daemon; DOCKER="sudo docker")
 bash test/security-scan.sh         # build runs nightly; Trivy fail gate only after it, reads .trivyignore.yaml (entries expire, say why)
 bash test/worker-jobs.sh            # worker runs bin/jobs; healthcheck on Solid Queue heartbeats against a real PostgreSQL (WORKER_JOBS_TEST_PG, default db:5432; needs ruby + pg gem), compose stop_grace_period (ADR 0008), entrypoints mask DATABASE_URL's password
 bash test/state-services.sh        # deploy stack is db, backend, worker: no cache, no Redis, no REDIS_URL, also as `docker compose config` merges it; no file names the old cache server (ADR 0009)
