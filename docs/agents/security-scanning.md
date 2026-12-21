@@ -42,9 +42,10 @@ Configured in the GitHub repository settings, plus one workflow:
   docker volume `thecore-trivy-cache` of the runner's daemon.
 - **Accepted findings** (`.trivyignore.yaml`): CVEs a rebuild cannot fix because upstream has not
   released the fix yet (e.g. Go modules, or the Go toolchain they are built with, inside Docker's
-  `docker-buildx`/`docker-compose` plugins). Only the fail gate reads it; the Security tab keeps showing them. Each entry is scoped to the
-  binary by `paths`, has a `statement` and an `expired_at` at most a quarter ahead
-  (`test/security-scan.sh`): when it expires the gate goes red again, so rebuild, and drop the entry
-  if the finding is gone or extend it with the new evidence.
+  `docker-buildx`/`docker-compose` plugins). Only the fail gate reads it; the Security tab keeps
+  showing them. Each entry is scoped to the binaries that carry it by a non-empty `paths` list, has
+  a `statement` and an `expired_at` at most a quarter ahead (`test/security-scan.sh`): when it
+  expires the gate goes red again, so rebuild, and drop the entry if the finding is gone or extend
+  it with the new evidence.
 - Findings never block a release: GitHub notifies the owner. When one needs work, open a GitHub
   issue (see Agent skills in `CLAUDE.md`).

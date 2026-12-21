@@ -61,7 +61,8 @@ if [[ -f "$IGNORE" ]]; then
   if [[ "$ids" -eq "$statements" ]]; then ok "each of the $ids entries has a statement"
   else fail "each entry has a statement — $ids ids, $statements statements"; fi
   # Scoped to the binaries that carry it: an entry without paths would hide the CVE everywhere.
-  scoped=$(grep -cE '^\s+paths:$' "$IGNORE" || true)
+  # A paths: key counts only when its next line is a list item.
+  scoped=$(awk '/^[[:space:]]+paths:$/ { p = 1; next } p && /^[[:space:]]+- "[^"]+"$/ { n++ } { p = 0 } END { print n + 0 }' "$IGNORE")
   if [[ "$ids" -eq "$scoped" ]]; then ok "each of the $ids entries is scoped by paths"
   else fail "each entry is scoped by paths — $ids ids, $scoped paths lists"; fi
 

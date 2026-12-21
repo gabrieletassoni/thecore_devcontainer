@@ -1,5 +1,5 @@
 # Findings the nightly Trivy fail gate accepts (.github/workflows/trivy.yml). Only the gate reads
-# this file: the Security tab keeps showing them. Each entry is scoped to the binary that carries
+# this file: the Security tab keeps showing them. Each entry is scoped to the binaries that carry
 # it, expires within a quarter (test/security-scan.sh), and says why. When one expires, rebuild
 # first: if Docker has shipped the fix the finding disappears, otherwise extend it with a reason.
 # See docs/agents/security-scanning.md.
@@ -31,8 +31,9 @@ vulnerabilities:
       - "usr/libexec/docker/cli-plugins/docker-compose"
     statement: "No buildx/compose release with Go >= 1.27.5 and x/net >= 0.64.0 yet; dev image only, never in the deploy image"
     expired_at: 2027-01-31
-  # Reported by the 2026-12-21 nightly gate, not by a later Trivy DB: kept so the gate stays green
-  # if it comes back.
+  # CVE-2026-97047 (x/net + stdlib, both plugins) failed the 2026-12-21 nightly gate (run
+  # 50757408937), but a Trivy DB from later that day no longer reports it: accepted so the gate stays
+  # green if the DB lists it again; drop it if no scan reports it by its expiry.
   - id: CVE-2026-97047
     paths:
       - "usr/libexec/docker/cli-plugins/docker-buildx"
