@@ -60,6 +60,10 @@ if [[ -f "$IGNORE" ]]; then
   else fail "each entry has an expired_at date — $ids ids, $expiries dates"; fi
   if [[ "$ids" -eq "$statements" ]]; then ok "each of the $ids entries has a statement"
   else fail "each entry has a statement — $ids ids, $statements statements"; fi
+  # Scoped to the binaries that carry it: an entry without paths would hide the CVE everywhere.
+  scoped=$(grep -cE '^\s+paths:$' "$IGNORE" || true)
+  if [[ "$ids" -eq "$scoped" ]]; then ok "each of the $ids entries is scoped by paths"
+  else fail "each entry is scoped by paths — $ids ids, $scoped paths lists"; fi
 
   # Expiry at most 92 days ahead of the date the entry was written is not checkable
   # offline; cap it at one quarter from today instead, so nothing is accepted for long.

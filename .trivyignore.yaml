@@ -5,17 +5,61 @@
 # See docs/agents/security-scanning.md.
 vulnerabilities:
   # vscode-devcontainers-thecore: Docker's own plugin, installed from download.docker.com. On
-  # 2026-11-26 buildx v0.39.1 (latest) and buildx master still pin moby/go-archive v0.2.0.
+  # 2026-12-21 buildx v0.39.1 (latest, 2026-11-19) still pins moby/go-archive v0.2.0; buildx
+  # master has v0.3.0, unreleased.
   - id: CVE-2026-17106
     paths:
       - "usr/libexec/docker/cli-plugins/docker-buildx"
     statement: "No buildx release with go-archive >= 0.3.0 yet; dev image only, never in the deploy image"
-    expired_at: 2026-12-31
+    expired_at: 2027-01-31
 
-  # vscode-devcontainers-thecore: on 2026-11-26 compose v5.8.0 (latest) and compose main still pin
-  # golang.org/x/net v0.60.0.
+  # vscode-devcontainers-thecore: on 2026-12-21 compose v5.8.1 (latest, 2026-11-27) and compose
+  # main still pin golang.org/x/net v0.60.0.
   - id: CVE-2026-78661
     paths:
       - "usr/libexec/docker/cli-plugins/docker-compose"
     statement: "No compose release with x/net >= 0.62.0 yet; dev image only, never in the deploy image"
-    expired_at: 2026-12-31
+    expired_at: 2027-01-31
+
+  # vscode-devcontainers-thecore, found 2026-12-21 (#25): both plugins are built with Go 1.27.4
+  # (stdlib fixed in 1.26.12 / 1.27.5) and carry golang.org/x/net < 0.64.0 (buildx v0.62.0,
+  # compose v0.60.0). Go 1.27.5 is out, but no buildx (v0.39.1) or compose (v5.8.1) release is
+  # built with it, and neither pins x/net >= 0.64.0 in a release.
+  - id: CVE-2026-97044
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "No buildx/compose release with Go >= 1.27.5 and x/net >= 0.64.0 yet; dev image only, never in the deploy image"
+    expired_at: 2027-01-31
+  # Reported by the 2026-12-21 nightly gate, not by a later Trivy DB: kept so the gate stays green
+  # if it comes back.
+  - id: CVE-2026-97047
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "No buildx/compose release with Go >= 1.27.5 and x/net >= 0.64.0 yet; dev image only, never in the deploy image"
+    expired_at: 2027-01-31
+  - id: CVE-2026-97048
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "No buildx/compose release built with Go >= 1.27.5 yet; dev image only, never in the deploy image"
+    expired_at: 2027-01-31
+  - id: CVE-2026-97049
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "No buildx/compose release built with Go >= 1.27.5 yet; dev image only, never in the deploy image"
+    expired_at: 2027-01-31
+  - id: CVE-2026-97050
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "No buildx/compose release built with Go >= 1.27.5 yet; dev image only, never in the deploy image"
+    expired_at: 2027-01-31
+  - id: CVE-2026-97053
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "No buildx/compose release built with Go >= 1.27.5 yet; dev image only, never in the deploy image"
+    expired_at: 2027-01-31

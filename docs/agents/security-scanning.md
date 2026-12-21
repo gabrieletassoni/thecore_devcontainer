@@ -41,8 +41,8 @@ Configured in the GitHub repository settings, plus one workflow:
   `security-reports`, both linked from the GitLab Release. The vulnerability DB is cached in the
   docker volume `thecore-trivy-cache` of the runner's daemon.
 - **Accepted findings** (`.trivyignore.yaml`): CVEs a rebuild cannot fix because upstream has not
-  released the fix yet (e.g. Go modules inside Docker's `docker-buildx`/`docker-compose` plugins).
-  Only the fail gate reads it; the Security tab keeps showing them. Each entry is scoped to the
+  released the fix yet (e.g. Go modules, or the Go toolchain they are built with, inside Docker's
+  `docker-buildx`/`docker-compose` plugins). Only the fail gate reads it; the Security tab keeps showing them. Each entry is scoped to the
   binary by `paths`, has a `statement` and an `expired_at` at most a quarter ahead
   (`test/security-scan.sh`): when it expires the gate goes red again, so rebuild, and drop the entry
   if the finding is gone or extend it with the new evidence.
