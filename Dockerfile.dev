@@ -71,8 +71,8 @@ RUN echo 'export THECORE_APP_DIR=$(thecore-app-dir.sh)' >> ~/.bashrc \
     && echo 'export BUNDLE_APP_CONFIG=$THECORE_APP_DIR/.bundle' >> ~/.bashrc \
     && echo "mkdir -p ~/.bundle && touch ~/.bundle/config" >> ~/.bashrc \
     && echo 'mkdir -p "$THECORE_APP_DIR/.bundle" && touch "$THECORE_APP_DIR/.bundle/config"' >> ~/.bashrc \
-    && echo 'sudo chown -R vscode:vscode ~' >> ~/.bashrc \
-    && echo 'sudo chown -R vscode:vscode "$THECORE_APP_DIR"' >> ~/.bashrc \
+    && echo '[ "$(stat -c %U ~)" = vscode ] || sudo chown -R vscode:vscode ~' >> ~/.bashrc \
+    && echo '[ "$(stat -c %U "$THECORE_APP_DIR")" = vscode ] || sudo chown -R vscode:vscode "$THECORE_APP_DIR"' >> ~/.bashrc \
     && echo 'thecore-motd.sh' >> ~/.bashrc \
     && bundle config set path /workspaces/project/backend/vendor/bundle
 

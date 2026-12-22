@@ -10,6 +10,7 @@ The dev image runs as user `vscode` with passwordless sudo and Docker group memb
 - `BUNDLE_APP_CONFIG=$THECORE_APP_DIR/.bundle`
 - the prompt's version read from `$THECORE_APP_DIR/version`
 - Gems installed into `vendor/bundle` inside the workspace
+- `sudo chown -R vscode:vscode` of `~` and of `$THECORE_APP_DIR`, each only when `vscode` does not already own the folder itself: `.bashrc` runs on every interactive shell, including the one VS Code's environment probe (`userEnvProbe: loginInteractiveShell`) starts and gives up on after about 10 s, and an unconditional recursive chown of a workspace with large `vendor/` working clones took longer than that, so the devcontainer failed to open with "Unable to resolve your shell environment". Tested by `test/bashrc-chown.sh`.
 
 The working directory inside the container is `/workspaces/project`.
 
