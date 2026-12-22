@@ -20,6 +20,7 @@ bash test/security-scan.sh         # build runs nightly; Trivy fail gate only af
 bash test/worker-jobs.sh            # worker runs bin/jobs; healthcheck on Solid Queue heartbeats against a real PostgreSQL (WORKER_JOBS_TEST_PG, default db:5432; needs ruby + pg gem), compose stop_grace_period (ADR 0008), entrypoints mask DATABASE_URL's password
 bash test/state-services.sh        # deploy stack is db, backend, worker: no cache, no Redis, no REDIS_URL, also as `docker compose config` merges it; no file names the old cache server (ADR 0009)
 bash test/thecore-app-dir.sh        # scripts/thecore-app-dir.sh finds the app under /workspaces/app or /workspaces/project/backend; .bashrc hardcodes neither
+bash test/bashrc-chown.sh           # .bashrc chowns ~ and the app folder only when vscode does not own them (no recursive walk on every shell)
 bash test/thecore-motd.sh           # scripts/thecore-motd.sh finds the scaffold marker under /workspaces/app and /workspaces/project/backend
 bash test/gem-compile.sh            # scripts/gem-compile.sh pushes the built gem to rubygems.org or to GITLAB_GEM_REPO_TARGET (gem mocked)
 bash test/debian-copyright-kept.sh  # Dockerfile.common's doc cleanup keeps every /usr/share/doc/*/copyright (OS licences for SBOM and Trivy), drops other docs and man, on a minimal debian:bookworm layer (needs docker; DOCKER="sudo docker") (#28)
