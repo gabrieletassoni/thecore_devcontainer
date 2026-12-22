@@ -1,6 +1,6 @@
 # Sizing Puma from what a stack really gets
 
-Research for GitHub #31, 2026-12-22. The decision it proposes is in [ADR 0011](../adr/0011-puma-is-sized-in-the-container-from-its-own-limits.md) (`proposed`). Nothing in the deploy changes with this note.
+Research for GitHub #31, 2026-12-22. The decision it proposes is in [ADR 0011](../adr/0011-puma-is-sized-in-the-container-from-its-own-limits.md) (accepted on 2026-12-22). Nothing in the deploy changes with this note.
 
 ## Recommendation
 

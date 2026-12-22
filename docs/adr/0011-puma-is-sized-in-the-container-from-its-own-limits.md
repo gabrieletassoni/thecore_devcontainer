@@ -1,6 +1,6 @@
 # Puma is sized when the container starts, from the container's own limits
 
-**Status**: proposed (2026-12-22, GitHub #31)
+**Status**: accepted (2026-12-22, GitHub #31)
 
 Every stack deployed by this repo runs one Puma process, whatever the machine, and one Ruby process can't use more than about one core. The Thecore Installer does the opposite: a fixed `WEB_CONCURRENCY: 5`, also whatever the machine. Several stacks often share a Docker host, and there memory runs out before anything else. Measurements and worked examples: [docs/research/puma-sizing.md](../research/puma-sizing.md).
 
@@ -32,4 +32,4 @@ The Thecore Installer adopts the same rules in its own compose. There an install
 - Someone chooses the limits for each installation. The research note has two worked examples to start from.
 - A container that goes over its memory limit has a process killed, instead of the whole host running out. A limit set too low therefore hurts: the 350 MB per worker is three times what was measured on short runs, and has to be checked on processes that have run for a week.
 - Labs keeps one process per stack: limits that are safe for its 11 stacks add up to more than its 16 GB.
-- Rollout is on Labs first, after this ADR is accepted.
+- Rollout is on Labs first.
