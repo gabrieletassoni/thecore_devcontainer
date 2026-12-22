@@ -24,7 +24,8 @@ private tracker, `.scratch/` or local Markdown files.
 - **Assign**: `gh issue edit <n> -R gabrieletassoni/thecore_devcontainer --add-assignee @me`.
 - **Sub-issue**: create the child, then link it natively:
   `gh api repos/gabrieletassoni/thecore_devcontainer/issues/<parent>/sub_issues -F sub_issue_id=$(gh api repos/gabrieletassoni/thecore_devcontainer/issues/<child> --jq .id)`.
-- **Blocked by**: write `Blocked by #<n>` on its own line in the body of the blocked issue.
+- **Blocked by**: GitHub's native issue dependency (see "Blocking" under Wayfinding operations), never a
+  `Blocked by #<n>` line in the body.
 - **Close**: comment with the explanation first, then `gh issue close <n> -R gabrieletassoni/thecore_devcontainer`;
   for `wontfix` use `--reason "not planned"`.
 
@@ -44,9 +45,12 @@ Read the issue with its comments, as in "Read an issue".
 
 - **Map**: an issue labelled `wayfinder:map`, with Notes / Decisions-so-far / Fog sections in the body.
 - **Child ticket**: a sub-issue of the map, labelled `wayfinder:<research|prototype|grilling|task>`.
-- **Blocking**: `Blocked by #<n>` lines in the body.
-- **Frontier query**: open sub-issues of the map with no assignee whose `Blocked by` issues are all
-  closed; take the lowest number.
+- **Blocking**: GitHub's native issue dependency, wired after both issues exist:
+  `gh api -X POST repos/gabrieletassoni/thecore_devcontainer/issues/<blocked>/dependencies/blocked_by -F issue_id=$(gh api repos/gabrieletassoni/thecore_devcontainer/issues/<blocking> --jq .id)`.
+  It shows the frontier in GitHub's own UI. Never `Blocked by #<n>` lines in the body.
+- **Frontier query**: open sub-issues of the map (`gh api repos/gabrieletassoni/thecore_devcontainer/issues/<map>/sub_issues`)
+  with no assignee whose blocking issues (`…/issues/<n>/dependencies/blocked_by`) are all closed;
+  take the lowest number.
 - **Claim**: assign yourself (`--add-assignee @me`) as the session's first write.
 - **Resolve**: comment with the answer, close the issue, then add a one-line summary with its link to
   the map's Decisions-so-far.
