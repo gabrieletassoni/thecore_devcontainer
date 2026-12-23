@@ -27,7 +27,7 @@ This repository builds and publishes the three Docker images (`gabrieletassoni/t
 - `workspace-template/` — the single source of every Workspace's devcontainer, `CLAUDE.md` and layout; `scripts/thecore-workspace-render.sh` renders it (both shipped in the dev image)
 - `workspace-guide/` — the Workspace guide's source, rendered into each Workspace's `docs/guide/`; `rules/` holds the rule pages the generated `CLAUDE.md` imports
 - `submodules/thecore_code_extension/` — VS Code extension (branch `release/3`)
-- `test/` — standalone bash suites; `docs/adr/` — decisions; `docs/research/` — research notes behind them (`puma-sizing.md`); `version` — the major version
+- `test/` — standalone bash suites; `docs/adr/` — decisions; `docs/research/` — research notes behind them (`puma-sizing.md`; `workspace-alternative-gemfile.md`: how `thecore-workspace link` overlays local ATOMs without touching the real Gemfile, #86); `version` — the major version
 
 ## Read before working on…
 
