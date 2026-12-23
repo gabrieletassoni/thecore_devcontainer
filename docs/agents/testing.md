@@ -4,7 +4,7 @@
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`, in `.github/workflows/ci-versions.yml`), so run them by hand before pushing. Only `heal-stale-containers.sh`, `debian-copyright-kept.sh`, `image-stale-gems.sh` and `images.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server:
+Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`, in `.github/workflows/ci-versions.yml`), so run them by hand before pushing. Only `heal-stale-containers.sh`, `debian-copyright-kept.sh`, `image-stale-gems.sh`, `images.sh` and `host-identity.sh` (its image part) need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server:
 
 ```bash
 bash test/build-image.sh            # bin/build-image tagging, build-arg, push, hooks (docker mocked)
@@ -25,7 +25,7 @@ bash test/security-scan.sh         # build runs nightly; Trivy fail gate only af
 bash test/worker-jobs.sh            # worker runs bin/jobs; healthcheck on Solid Queue heartbeats against a real PostgreSQL (WORKER_JOBS_TEST_PG, default db:5432; needs ruby + pg gem), compose stop_grace_period (ADR 0008), entrypoints mask DATABASE_URL's password
 bash test/state-services.sh        # deploy stack is db, backend, worker: no cache, no Redis, no REDIS_URL, also as `docker compose config` merges it; no file names the old cache server (ADR 0009)
 bash test/thecore-app-dir.sh        # scripts/thecore-app-dir.sh finds the app under /workspaces/app or /workspaces/project/backend; .bashrc hardcodes neither
-bash test/bashrc-chown.sh           # .bashrc chowns ~ and the app folder only when vscode does not own them (no recursive walk on every shell)
+bash test/host-identity.sh          # .devcontainer/host-identity.sh writes HOST_USER/UID/GID/HOME to .env, keeps other lines, empty with a warning on Windows, exits 0; .bashrc has no chown and no vscode user; then real builds of derived images (test/fixtures/host-identity/Dockerfile) with the host's identity, 501/20 with /Users/<name>, empty values (stays vscode) and a uid clash (fails naming both): whoami/id/HOME, host owner of a file in a same-path bind mount, bash -i with no error and no chown, passwordless sudo, docker group; the plain dev image still runs as vscode (builds Dockerfile.dev, ~5 min; DEV_IMAGE=<tag> reuses one; skipped without a daemon) (#80)
 bash test/thecore-motd.sh           # scripts/thecore-motd.sh finds the scaffold marker under /workspaces/app and /workspaces/project/backend
 bash test/gem-compile.sh            # scripts/gem-compile.sh pushes the built gem to rubygems.org or to GITLAB_GEM_REPO_TARGET (gem mocked)
 bash test/debian-copyright-kept.sh  # the doc cleanup of both bases (Dockerfile.common, Dockerfile.runtime) keeps every /usr/share/doc/*/copyright (OS licences for SBOM and Trivy), drops other docs and man, on a minimal debian:bookworm layer (needs docker; DOCKER="sudo docker") (#28)
