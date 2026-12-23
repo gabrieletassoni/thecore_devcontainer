@@ -35,7 +35,7 @@ This repository builds and publishes the four Docker images (`gabrieletassoni/th
 | Topic | File |
 | --- | --- |
 | The four images, full annotated file tree | `docs/agents/repository-structure.md` |
-| Versioning, building images, new major version, CI/CD, build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
+| Versioning, building images, new major version, CI/CD, the nightly forge acceptance, build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
 | Production compose stack, runtime env vars, `SECRET_KEY_BASE`/`ADMIN_PASSWORD`, `docker-deploy.sh` | `docs/agents/production-and-deploy.md` |
 | Dev image shell setup, host identity (rename to the host user, host-side capture), the Workspace template and its renderer, the Workspace guide (organisation, adding a page, the consistency check), the Workspace's Postgres, database names and DB script, `thecore-workspace` (commands, version stamp, bootstrap, forge adapters, adding a command), motd, healing containers left on a deleted network | `docs/agents/devcontainer.md` |
 | Running the test suites, what each covers | `docs/agents/testing.md` |
@@ -55,10 +55,11 @@ Keep `CLAUDE.md`, or the `docs/agents/` file it points to, accurate whenever the
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh` and `workspace-guide.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh`, `debian-copyright-kept.sh`, `image-stale-gems.sh`, `images.sh`, `host-identity.sh` (its image part), `workspace.sh` (also the devcontainer CLI, via `npx`) and `workspace-tool.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
+Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`, `workspace-guide.sh` and, nightly, `forge-acceptance.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh`, `debian-copyright-kept.sh`, `image-stale-gems.sh`, `images.sh`, `host-identity.sh` (its image part), `workspace.sh` (also the devcontainer CLI, via `npx`) and `workspace-tool.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
 
 ### Rules that always apply
 
+- **Never release while the nightly forge acceptance is red**: before any push to `release/3`, the latest completed run of `forge-acceptance.yml` must be green (`gh run list -R gabrieletassoni/thecore_devcontainer --workflow forge-acceptance.yml --status completed -L 1`); if red, only the fix goes in. Its script, `bin/forge-acceptance`, creates and deletes real repos: never run it by hand against a real forge, and never loosen the names it may delete (#93, `test/forge-acceptance.sh`, `docs/agents/build-and-release.md`, "Nightly forge acceptance").
 - Ruby and Rails never float: the `FROM` of both bases (`Dockerfile.common`, `Dockerfile.runtime`, its slim variant) names the same full Ruby patch, equal to the host apps' `.ruby-version`, both pin RubyGems/Bundler 4.0.20, and `Dockerfile.dev` installs Rails `~> 8.1.4, >= 8.1.4.1`; bump both by hand together with the apps (ADR 0003, `test/version-pins.sh`). The Ruby patch and the compose `postgres` image (the Workspace template's `db` included) also equal the ATOM CI line's `ci/versions.yml` (thecore `atom-ci/v3`): `bin/check-ci-versions` fails CI on drift, so bump the line and this repo together.
 - `SECRET_KEY_BASE` never goes in an installation's `.env` file: it lives in the Docker host's `secrets.env` (ADR 0004).
 - A Labs deploy (`TARGETENV=dev`) keeps the Initial administrator's password in the GitLab group `installations/labs` and fails without `LABS_CREDENTIALS_TOKEN`; customer deploys never touch it (ADR 0010, `test/labs-admin-credentials.sh`).

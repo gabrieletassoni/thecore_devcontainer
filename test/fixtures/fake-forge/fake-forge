@@ -89,7 +89,7 @@ def github(req)
     path = bare(File.join(ROOT, "github", "#{full}.git"))
     repo = { "full_name" => full, "name" => b["name"], "private" => b.fetch("private", false),
              "clone_url" => path, "ssh_url" => path, "html_url" => "https://github.com/#{full}",
-             "default_branch" => "main" }
+             "default_branch" => "main", "created_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ") }
     state["projects"][full] = repo
     save
     respond 201, repo
@@ -107,6 +107,60 @@ def github(req)
     state["next_id"] += 1
     save
     respond 201, b.merge("id" => state["next_id"])
+  else
+    github_acceptance(m, e, b)
+  end
+end
+
+# What bin/forge-acceptance calls (test/forge-acceptance.sh). A repo's first run comes from
+# $FAKE_FORGE_ROOT/runs.json, { "<repo>": { "polls": N, "conclusion": "...", "jobs": [...] } }: absent at
+# the first listing, in progress until the Nth, then completed ("polls": null, never; "error": N, the Nth
+# listing answers 502).
+def github_acceptance(m, e, b)
+  path, query = e.split("?", 2)
+  params = CGI.parse(query.to_s).transform_values(&:first)
+  page = lambda { |list|
+    size = params.fetch("per_page", "30").to_i
+    list.slice((params.fetch("page", "1").to_i - 1) * size, size) || []
+  }
+  case [m, path]
+  in ["GET", "user/repos"]
+    respond 200, page.call(state["projects"].values)
+  in ["DELETE", %r{\Arepos/([^/]+/[^/]+)\z}]
+    full = Regexp.last_match(1)
+    if full.end_with?(ENV.fetch("FAKE_GH_UNDELETABLE", "\0"))
+      respond 403, { "message" => "Must have admin rights to Repository." }
+    end
+    state["projects"].delete(full) or respond(404, { "message" => "Not Found" })
+    save
+    respond 204, nil
+  in ["GET", %r{\Arepos/([^/]+/([^/]+))/actions/(runs|runs/7/jobs|jobs/\d+/logs)\z}]
+    full, name, what = Regexp.last_match.captures
+    repo = state["projects"][full] or respond(404, { "message" => "Not Found" })
+    run = JSON.parse(File.read(File.join(ROOT, "runs.json"))).fetch(name)
+    if what.end_with?("logs")
+      puts "log of the red job in #{name}"
+      exit 0
+    end
+    respond 200, { "total_count" => run["jobs"].size, "jobs" => page.call(run["jobs"]) } if what.end_with?("jobs")
+    polls = repo["polls"] = repo.fetch("polls", 0) + 1
+    save
+    respond 502, { "message" => "Server Error" } if polls == run["error"]
+    done = run["polls"] && polls >= run["polls"]
+    runs = [{ "id" => 7, "html_url" => "https://github.com/#{full}/actions/runs/7", "event" => "push",
+              "status" => done ? "completed" : "in_progress", "conclusion" => done ? run["conclusion"] : nil }]
+    respond 200, { "total_count" => runs.size, "workflow_runs" => polls == 1 ? [] : page.call(runs) }
+  in ["GET", %r{\Arepos/[^/]+/[^/]+/issues\z}]
+    respond 200, page.call(state.fetch("issues", []))
+  in ["POST", %r{\Arepos/([^/]+/[^/]+)/issues\z}]
+    issues = state["issues"] ||= []
+    issue = b.merge("number" => issues.size + 1, "state" => "open",
+                    "html_url" => "https://github.com/#{Regexp.last_match(1)}/issues/#{issues.size + 1}")
+    issues << issue
+    save
+    respond 201, issue
+  in ["POST", %r{\Arepos/([^/]+/[^/]+)/issues/(\d+)/comments\z}]
+    respond 201, b.merge("html_url" => "https://github.com/#{Regexp.last_match(1)}/issues/#{Regexp.last_match(2)}#issuecomment-1")
   else
     respond 404, { "message" => "Not Found", "documentation_url" => "https://docs.github.com/rest", "status" => "404" }
   end
