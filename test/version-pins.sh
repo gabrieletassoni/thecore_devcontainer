@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test suite for the Ruby and Rails versions in the images (docs/adr/0003-ruby-and-rails-versions-pinned.md)
+# Test suite for the Ruby (both bases) and Rails versions in the images (docs/adr/0003-ruby-and-rails-versions-pinned.md)
 # Usage: bash test/version-pins.sh
 # Reads the Dockerfiles only: no docker daemon needed.
 
@@ -22,6 +22,16 @@ echo "Ruby pin (Dockerfile.common)"
 
 from_line=$(grep -m1 '^FROM ' Dockerfile.common || true)
 assert_matches "$from_line" '^FROM ruby:3\.3\.[0-9]+-bookworm$' "base image pins the Ruby 3.3 patch"
+
+# ── Ruby: the runtime base names the same patch, on its slim variant ──────────
+echo "Ruby pin (Dockerfile.runtime)"
+
+runtime_from=$(grep -m1 '^FROM ' Dockerfile.runtime 2>/dev/null || true)
+assert_matches "$runtime_from" '^FROM ruby:3\.3\.[0-9]+-slim-bookworm$' "runtime base pins the Ruby 3.3 patch, slim"
+common_patch=$(grep -oE 'ruby:[0-9.]+' <<< "$from_line" || true)
+runtime_patch=$(grep -oE 'ruby:[0-9.]+' <<< "$runtime_from" || true)
+if [[ -n "$common_patch" && "$common_patch" == "$runtime_patch" ]]; then ok "both bases name the same patch (${common_patch#ruby:})"
+else fail "both bases name the same patch — common '$common_patch', runtime '$runtime_patch'"; fi
 
 # ── Rails: the dev image installs at least 8.1.4.1, never an 8.2 ──────────────
 echo "Rails pin (Dockerfile.dev)"

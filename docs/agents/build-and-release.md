@@ -20,10 +20,11 @@ This is computed in `bin/version.sh` and exported as `$DOCKERVERSION`. Each imag
 # Prerequisite: docker login
 docker login
 
-# Build and push all three images
+# Build and push all four images (runtime, common, dev, deploy, in this order)
 ./bin/build
 
 # Build individual images
+./bin/build-runtime      # thecore-runtime
 ./bin/build-common       # thecore-common
 ./bin/build-for-dev      # vscode-devcontainers-thecore (also packages VS Code extension)
 ./bin/build-for-deploy   # thecore
@@ -32,7 +33,7 @@ docker login
 DOCKERUSER=myorg ./bin/build
 ```
 
-All three entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]`, which owns tagging (`:latest`, `:MAJOR`, `:DOCKERVERSION`), `DOCKERUSER`, and push mechanics. The VS Code extension is packaged via `bin/hooks/package-vscode-extension.sh`, which discovers any extension in `submodules/*/` (looks for `extension.js`) using `vsce`, outputting to `build/thecore.vsix`.
+All four entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]`, which owns tagging (`:latest`, `:MAJOR`, `:DOCKERVERSION`), `DOCKERUSER`, and push mechanics. The VS Code extension is packaged via `bin/hooks/package-vscode-extension.sh`, which discovers any extension in `submodules/*/` (looks for `extension.js`) using `vsce`, outputting to `build/thecore.vsix`.
 
 ### Creating a New Major Version
 
@@ -53,15 +54,15 @@ No additional configuration is needed beyond the secrets.
 
 `.github/workflows/trivy.yml` scans the published images after every successful build and fails the nightly run on findings; see `docs/agents/security-scanning.md`.
 
-`.github/workflows/ci-versions.yml` (every push, PRs to `release/3`, nightly at 03:00 UTC, manual) runs `test/ci-versions-drift.sh` and then `bin/check-ci-versions`, which fetches `ci/versions.yml` from the ATOM CI line (`gabrieletassoni/thecore`, branch `atom-ci/v3`, ADR 0011 there) from raw.githubusercontent.com and fails, naming the file, service and both versions, when a compose service's literal image is one the line pins (`ATOM_CI_*_IMAGE`, matched by image name: today `ATOM_CI_POSTGRES_IMAGE` against `docker/docker-compose.yml`'s `db` and the Workspace template's `workspace-template/generated/.devcontainer/docker-compose.yml` `db`, which must also exist with a literal image, spec #75) with another tag, or when `Dockerfile.common`'s `FROM ruby:<version>` differs from `ATOM_CI_RUBY_VERSION`. Services the line doesn't pin (port-forward, selenium, ldap, `${VARIABLE}` images) are ignored. Once the line pins Trivy (`ATOM_CI_TRIVY_VERSION`, `ATOM_CI_TRIVY_IMAGE` by digest, thecore#52), every workflow step that installs Trivy (`aquasecurity/trivy-action` or `setup-trivy` without `skip-setup-trivy: true`, today `.github/workflows/trivy.yml`) must set `version: v<that version>` (the action installs Trivy by release, so a version, not a digest, is what can be held there), and a compose service on an `aquasec/trivy` image must be `ATOM_CI_TRIVY_IMAGE`, digest included (the same rule as every `ATOM_CI_*_IMAGE`); a line without the Trivy keys leaves Trivy unchecked. `scripts/image-sbom.sh` has no copy to check: it reads `ATOM_CI_TRIVY_IMAGE` from the line itself and refuses one without a digest. A bump on the line therefore turns this red until the same bump lands here. `ATOM_CI_VERSIONS_URL` overrides the source; `--versions FILE` (or `ATOM_CI_VERSIONS_FILE`) reads a local copy. `scripts/image-sbom.sh` reads the line's versions through the same two variables.
+`.github/workflows/ci-versions.yml` (every push, PRs to `release/3`, nightly at 03:00 UTC, manual) runs `test/ci-versions-drift.sh` and then `bin/check-ci-versions`, which fetches `ci/versions.yml` from the ATOM CI line (`gabrieletassoni/thecore`, branch `atom-ci/v3`, ADR 0011 there) from raw.githubusercontent.com and fails, naming the file, service and both versions, when a compose service's literal image is one the line pins (`ATOM_CI_*_IMAGE`, matched by image name: today `ATOM_CI_POSTGRES_IMAGE` against `docker/docker-compose.yml`'s `db` and the Workspace template's `workspace-template/generated/.devcontainer/docker-compose.yml` `db`, which must also exist with a literal image, spec #75) with another tag, or when the `FROM ruby:<version>` of either base (`Dockerfile.common`, `Dockerfile.runtime`) differs from `ATOM_CI_RUBY_VERSION`. Services the line doesn't pin (port-forward, selenium, ldap, `${VARIABLE}` images) are ignored. Once the line pins Trivy (`ATOM_CI_TRIVY_VERSION`, `ATOM_CI_TRIVY_IMAGE` by digest, thecore#52), every workflow step that installs Trivy (`aquasecurity/trivy-action` or `setup-trivy` without `skip-setup-trivy: true`, today `.github/workflows/trivy.yml`) must set `version: v<that version>` (the action installs Trivy by release, so a version, not a digest, is what can be held there), and a compose service on an `aquasec/trivy` image must be `ATOM_CI_TRIVY_IMAGE`, digest included (the same rule as every `ATOM_CI_*_IMAGE`); a line without the Trivy keys leaves Trivy unchecked. `scripts/image-sbom.sh` has no copy to check: it reads `ATOM_CI_TRIVY_IMAGE` from the line itself and refuses one without a digest. A bump on the line therefore turns this red until the same bump lands here. `ATOM_CI_VERSIONS_URL` overrides the source; `--versions FILE` (or `ATOM_CI_VERSIONS_FILE`) reads a local copy. `scripts/image-sbom.sh` reads the line's versions through the same two variables.
 
 ### Ruby and Rails versions
 
-`Dockerfile.common` starts from `ruby:<full patch>-bookworm`, kept equal to the host apps' `.ruby-version`; `Dockerfile.dev` installs `rails -v '~> 8.1.4' -v '>= 8.1.4.1'`, a minimum 8.1 patch (its own `gem install`: RubyGems refuses `--version` with several gem names). When an app moves its `.ruby-version`, or a new Rails 8.1 security release comes out, raise them here and push `release/3`, so CI publishes images that carry it (`docs/adr/0003-ruby-and-rails-versions-pinned.md`). The Ruby patch must also equal the ATOM CI line's `ATOM_CI_RUBY_VERSION` (`bin/check-ci-versions`, CI/CD above): bump the line and this repository together.
+`Dockerfile.common` starts from `ruby:<full patch>-bookworm` and `Dockerfile.runtime` from `ruby:<the same patch>-slim-bookworm`, kept equal to the host apps' `.ruby-version` (`test/version-pins.sh` checks both and that they agree); both bases pin RubyGems and Bundler to 4.0.20, so a bundle built on one runs on the other; `Dockerfile.dev` installs `rails -v '~> 8.1.4' -v '>= 8.1.4.1'`, a minimum 8.1 patch (its own `gem install`: RubyGems refuses `--version` with several gem names). When an app moves its `.ruby-version`, or a new Rails 8.1 security release comes out, raise them here and push `release/3`, so CI publishes images that carry it (`docs/adr/0003-ruby-and-rails-versions-pinned.md`). The Ruby patch must also equal the ATOM CI line's `ATOM_CI_RUBY_VERSION` (`bin/check-ci-versions`, CI/CD above): bump the line and this repository together.
 
 ### Build Pipeline
 
-The three entry points (`build-common`, `build-for-dev`, `build-for-deploy`) are thin callers — one line each:
+The four entry points (`build-runtime`, `build-common`, `build-for-dev`, `build-for-deploy`) are thin callers — one line each; `bin/build` runs them in that order, in the same workflow run and with the same tags:
 
 ```bash
 bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]
@@ -79,10 +80,11 @@ Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/package-vscode-exten
 ### Docker Images
 
 - `Dockerfile.dev` builds **on top of** `thecore-common` (not from scratch)
-- `Dockerfile.deploy` also builds on top of `thecore-common`
+- `Dockerfile.deploy` builds on top of the slim `thecore-runtime`: it has no compiler, so app images build in two stages. `docker/Dockerfile` (the default of `app-compile.sh`) runs `bundle install` and `bundle clean` on `thecore-common` with the deploy image's bundle settings (path `/app/vendor/bundle`, `without development test`, `build.nokogiri --use-system-libraries`) and the `bundle_env` secret mount, then copies `/app` with its bundle onto `thecore`. Its two images are build args (`THECORE_BUILDER_IMAGE`, `THECORE_RUNTIME_IMAGE`, default the `:3` tags) only so the test suites can build on local images. **An app with its own `Dockerfile` must also build in two stages**, `bundle clean` included: a single-stage build that compiles native gems on `thecore` fails
+- `thecore-runtime` carries the runtime libraries of the gems the apps load, `ping`, `poppler-utils`, `imagemagick`, `libvips42`, `smbclient`, `ca-certificates`, `curl` (the deploy compose's default backend healthcheck) and en_US.UTF-8 only. A library an app proves missing is added there (`test/images.sh` boots a fixture app with pg, nokogiri, ruby-vips and tiny_tds on it); its size has a budget in that suite, raised only deliberately
 - The `scripts/` directory is copied into images at `/usr/bin/` (making scripts globally available)
 - The `docker/` directory is copied into images at `/etc/thecore/docker/`
-- Ruby and Rails never float to whatever is current at build time: `Dockerfile.common`'s `FROM` names the full Ruby patch, equal to the host apps' `.ruby-version`, and `Dockerfile.dev` installs Rails with a minimum 8.1 patch (`~> 8.1.4, >= 8.1.4.1`: that release or a later 8.1.x, never 8.2). Bump both by hand together with the apps (`docs/adr/0003-ruby-and-rails-versions-pinned.md`, `test/version-pins.sh`).
+- Ruby and Rails never float to whatever is current at build time: the `FROM` of both bases names the full Ruby patch, equal to the host apps' `.ruby-version`, and `Dockerfile.dev` installs Rails with a minimum 8.1 patch (`~> 8.1.4, >= 8.1.4.1`: that release or a later 8.1.x, never 8.2). Bump both by hand together with the apps (`docs/adr/0003-ruby-and-rails-versions-pinned.md`, `test/version-pins.sh`).
 
 ## Submodules
 
