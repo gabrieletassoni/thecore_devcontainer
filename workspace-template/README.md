@@ -13,6 +13,9 @@ writes it into a Workspace. Never edit a rendered copy: change it here.
 - `gitignore.block` is the managed block of the Workspace's `.gitignore`, between the
   `# BEGIN thecore-workspace` and `# END thecore-workspace` lines; the rest of the file is the
   Workspace's.
+- `rails/database.yml` is not rendered: it is the standard `database.yml` of host apps and ATOM dummy
+  apps (database names from the folder), which spec 3's generators emit; `thecore-workspace-db.sh`
+  follows the same naming rule.
 - In every file, `{{WORKSPACE_NAME}}` and `{{THECORE_MAJOR}}` are replaced with the render's
   arguments.
 - `.devcontainer/host-identity.sh` and `.devcontainer/heal-stale-containers.sh` are not copied here:

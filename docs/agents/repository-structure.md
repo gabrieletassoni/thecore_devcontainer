@@ -16,7 +16,7 @@ Three images are produced:
 ```
 thecore_devcontainer/
 ├── bin/                    # Build orchestration scripts
-│   ├── check-ci-versions   # CI: fails when compose images / Dockerfile.common's Ruby / the workflows' Trivy drift from the ATOM CI line's ci/versions.yml
+│   ├── check-ci-versions   # CI: fails when compose images (the Workspace template's db included) / Dockerfile.common's Ruby / the workflows' Trivy drift from the ATOM CI line's ci/versions.yml
 │   ├── build               # Main entry point: runs all three builds sequentially
 │   ├── build-image         # Deep module: owns tagging, DOCKERUSER, build-arg, push
 │   ├── build-common        # Delegates to build-image (thecore-common)
@@ -48,6 +48,7 @@ thecore_devcontainer/
 │   ├── gem-compile.sh      # Builds and pushes Ruby gems
 │   ├── thecore-host-user.sh # Renames vscode to the host user (name, uid, gid, HOME) in a Workspace's derived image; Dockerfile.dev also copies it, so the dev image has it even on an older base (#74)
 │   ├── thecore-workspace-render.sh # Renders workspace-template/ into a Workspace: generated parts rewritten, owned parts created once (spec #75)
+│   ├── thecore-workspace-db.sh # create|drop|reset|prune an app's, ATOM's or worktree's <base>_dev/_test databases on the Workspace's Postgres (spec #75)
 │   ├── thecore-app-dir.sh  # Prints the mounted app's folder (/workspaces/app or /workspaces/project/backend); used by ~/.bashrc (Dockerfile.dev)
 │   └── thecore-motd.sh     # Warns on shell login if the project's .devcontainer predates this image's extension version; called from ~/.bashrc (Dockerfile.dev)
 ├── os/                     # APT/dpkg config copied into images
@@ -67,6 +68,7 @@ thecore_devcontainer/
 ├── workspace-template/     # The single Workspace template (dev image: /usr/share/thecore/workspace-template/); README says how to add files
 │   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept), CLAUDE.md
 │   ├── owned/              # created once: WORKSPACE.md, WORKSPACE.compose.yml, WORKSPACE.packages, GLOSSARY.md, docs/adr/, layout folders
+│   ├── rails/database.yml  # not rendered: the standard database.yml of host apps and ATOM dummies (names from the folder)
 │   └── gitignore.block     # the managed block of the Workspace's .gitignore
 ├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host, 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
 ├── test/                   # Shell test suites (see `docs/agents/testing.md`)
