@@ -1,0 +1,3 @@
+#!/bin/bash -e
+
+bin/build-image thecore-runtime Dockerfile.runtime
