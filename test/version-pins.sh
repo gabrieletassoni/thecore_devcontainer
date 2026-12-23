@@ -47,6 +47,13 @@ lowest=$(printf '%s\n' "${rails_min:-0}" 8.1.4.1 | sort -V | head -1)
 if [[ -n "$rails_min" && "$lowest" == "8.1.4.1" ]]; then ok "rails minimum ($rails_min) is 8.1.4.1 or later"
 else fail "rails minimum is 8.1.4.1 or later — got: '${rails_min}'"; fi
 
+# ── thecore_generators: one exact version, never a range (#92) ────────────────
+echo "thecore_generators pin (Dockerfile.dev)"
+assert_matches "$(grep -E '^ARG THECORE_GENERATORS_VERSION' Dockerfile.dev || true)" \
+  '^ARG THECORE_GENERATORS_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' "thecore_generators is pinned exactly"
+assert_matches "$(cat bin/hooks/extension-version.sh)" 'rm -f [^#]*build/thecore_generators-\*\.gem' \
+  "the pre-build hook removes a locally built gem: a published image takes it from rubygems.org"
+
 # ── summary ───────────────────────────────────────────────────────────────────
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
