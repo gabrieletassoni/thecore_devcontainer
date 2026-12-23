@@ -65,11 +65,11 @@ thecore_devcontainer/
 │   ├── link-host-home.sh   # postCreateCommand: /home/<host-user> -> $HOME, so the host's Claude Code plugin paths resolve
 │   ├── check-plugins.sh    # postCreateCommand: warns if the mattpocock-skills plugin isn't installed on the host
 │   ├── heal-stale-containers.sh  # initializeCommand, on the host: removes the project's containers left on a deleted network (ADR 0005); canonical copy of the one every Thecore app carries
-│   ├── docker-socket-gid.sh      # initializeCommand, on the host: writes the docker.sock gid to .devcontainer/.env for compose's group_add (ADR 0006); canonical copy
+│   ├── docker-socket-gid.sh      # initializeCommand, on the host: writes the docker.sock gid to .devcontainer/.env for compose's group_add (ADR 0006); canonical copy; not in Workspaces (docker-outside-of-docker feature)
 │   ├── host-identity.sh          # initializeCommand of a Workspace devcontainer, on the host: writes HOST_USER/UID/GID/HOME to .devcontainer/.env (#74); canonical copy
 │   └── library-scripts/
 ├── workspace-template/     # The single Workspace template (dev image: /usr/share/thecore/workspace-template/); README says how to add files
-│   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept), CLAUDE.md (imports WORKSPACE.md and the rule pages)
+│   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept: derived Dockerfile installing WORKSPACE.packages, compose with db and the system-tests profile, features locked in devcontainer-lock.json, ldap-users.ldif), CLAUDE.md (imports WORKSPACE.md and the rule pages)
 │   ├── owned/              # created once: WORKSPACE.md, WORKSPACE.compose.yml, WORKSPACE.packages, GLOSSARY.md, docs/adr/, layout folders
 │   ├── rails/database.yml  # not rendered: the standard database.yml of host apps and ATOM dummies (names from the folder)
 │   └── gitignore.block     # the managed block of the Workspace's .gitignore
@@ -78,12 +78,17 @@ thecore_devcontainer/
 │   ├── lib/thecore_workspace/commands/  # one file per command; its `describe` is the command source of help, CLAUDE.md's command section and the guide's reference
 │   └── .rubocop.yml        # rubocop for the tool (test/workspace-tool.sh runs it)
 ├── workspace-guide/        # The Workspace guide's source (dev image: /usr/share/thecore/workspace-guide/), rendered into a Workspace's docs/guide/ (replaced whole)
+<<<<<<< HEAD
 │   ├── README.md           # the guide's index: the task areas and the list of rule pages
 │   ├── start/ daily-work/ creating/ releasing/ maintaining/  # task pages, each folder with its README.md index
 │   ├── rules/              # the rule pages only, one per rule; the generated CLAUDE.md imports every one (#85)
 │   ├── by-hand/            # one page per skill flow (<flow>.md), the same steps without AI
 │   └── reference/README.md # the command reference, filled by the renderer with `thecore-workspace help --reference`
 ├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host, 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
+=======
+│   └── rules/              # the rule pages, one per rule; the generated CLAUDE.md imports every one (#85)
+├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host (superseded in Workspaces by the docker-outside-of-docker feature), 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
+>>>>>>> origin/feature/thecore-workspace
 ├── test/                   # Shell test suites (see `docs/agents/testing.md`)
 ├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger
 ├── .github/workflows/ci-versions.yml # bin/check-ci-versions: compose images, Ruby and Trivy equal to the ATOM CI line's ci/versions.yml (atom-ci/v3)

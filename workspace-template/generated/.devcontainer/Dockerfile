@@ -13,6 +13,17 @@ ARG HOST_GID
 ARG HOST_HOME
 USER root
 RUN thecore-host-user.sh "${HOST_USER}" "${HOST_UID}" "${HOST_GID}" "${HOST_HOME}"
+# The Debian packages WORKSPACE.packages lists, one per line; empty lines and
+# # comments are ignored. The build context is the Workspace, limited to that
+# file by Dockerfile.dockerignore.
+COPY WORKSPACE.packages /tmp/WORKSPACE.packages
+RUN packages=$(sed -e 's/#.*//' /tmp/WORKSPACE.packages | xargs) \
+    && if [ -n "$packages" ]; then \
+         export DEBIAN_FRONTEND=noninteractive \
+         && apt-get update && apt-get -y install --no-install-recommends $packages \
+         && apt-get clean -y && rm -rf /var/lib/apt/lists/*; \
+       fi \
+    && rm -f /tmp/WORKSPACE.packages
 USER ${HOST_USER:-vscode}
 # The host logins are bind-mounted below these: created here, they stay the
 # user's instead of root's.
