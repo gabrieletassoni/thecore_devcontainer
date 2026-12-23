@@ -37,7 +37,7 @@ This repository builds and publishes the four Docker images (`gabrieletassoni/th
 | The four images, full annotated file tree | `docs/agents/repository-structure.md` |
 | Versioning, building images, new major version, CI/CD, build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
 | Production compose stack, runtime env vars, `SECRET_KEY_BASE`/`ADMIN_PASSWORD`, `docker-deploy.sh` | `docs/agents/production-and-deploy.md` |
-| Dev image shell setup, host identity (rename to the host user, host-side capture), the Workspace template and its renderer, the Workspace's Postgres, database names and DB script, `thecore-workspace` (commands, version stamp, bootstrap, adding a command), motd, healing containers left on a deleted network | `docs/agents/devcontainer.md` |
+| Dev image shell setup, host identity (rename to the host user, host-side capture), the Workspace template and its renderer, the Workspace's Postgres, database names and DB script, `thecore-workspace` (commands, version stamp, bootstrap, forge adapters, adding a command), motd, healing containers left on a deleted network | `docs/agents/devcontainer.md` |
 | Running the test suites, what each covers | `docs/agents/testing.md` |
 | CodeQL, secret scanning, Dependabot, Trivy | `docs/agents/security-scanning.md` |
 | Tickets (GitHub Issues), triage labels, glossary/ADR layout | `docs/agents/issue-tracker.md`, `triage-labels.md`, `domain.md` |

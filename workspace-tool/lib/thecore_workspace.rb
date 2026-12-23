@@ -8,6 +8,7 @@ require_relative "thecore_workspace/shell"
 require_relative "thecore_workspace/git"
 require_relative "thecore_workspace/stamp"
 require_relative "thecore_workspace/renderer"
+require_relative "thecore_workspace/forge"
 require_relative "thecore_workspace/command"
 require_relative "thecore_workspace/reference"
 

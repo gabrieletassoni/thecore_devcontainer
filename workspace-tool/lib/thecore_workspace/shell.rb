@@ -8,12 +8,15 @@ module ThecoreWorkspace
   module Shell
     module_function
 
-    # Runs cmd, returns its stdout; raises Error with its output when it fails.
-    def run!(*cmd, env: {}, chdir: Dir.pwd)
-      out, err, status = Open3.capture3(env, *cmd, chdir: chdir)
+    # Runs cmd, returns its stdout; raises Error with its output when it fails,
+    # or when the program is not installed.
+    def run!(*cmd, env: {}, chdir: Dir.pwd, stdin_data: "")
+      out, err, status = Open3.capture3(env, *cmd, chdir: chdir, stdin_data: stdin_data)
       return out if status.success?
 
       raise Error, "#{cmd.first} failed (exit #{status.exitstatus}): #{(err + out).strip}"
+    rescue Errno::ENOENT
+      raise Error, "#{cmd.first} is not installed"
     end
 
     # Runs cmd with the terminal's stdin, stdout and stderr; returns its exit code.
