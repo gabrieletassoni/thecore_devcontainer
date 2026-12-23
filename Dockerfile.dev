@@ -1,62 +1,41 @@
 ARG THECORE_VERSION=3
 FROM gabrieletassoni/thecore-common:${THECORE_VERSION}
 
-# Install base packages and latest debian keyrings
+# Everything a CI job or a build needs (build tools, git, ssh, rsync, sudo, the Docker CLI with
+# buildx and compose) comes from thecore-common: CI never runs devcontainer features, so nothing
+# here may depend on them (#79). The Docker engine is not installed: a devcontainer talks to the
+# host daemon (docker-outside-of-docker in a Workspace), a CI job to its runner's.
+
+# psql for thecore-workspace-db.sh (the Workspace's Postgres, spec #75).
 RUN export DEBIAN_FRONTEND=noninteractive \
-    && apt-get update && apt-get -y install --no-install-recommends \
-    ca-certificates \
-    curl \
-    gnupg \
-    lsb-release \
-    sudo \
-    rsync \
-    # psql for thecore-workspace-db.sh (the Workspace's Postgres, spec #75)
-    postgresql-client \
-    && mkdir -p /etc/apt/keyrings \
-    && curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+    && apt-get update && apt-get -y install --no-install-recommends postgresql-client \
+    && apt-get clean -y && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives
 
-# Setup Docker repository
-RUN echo \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian \
-  $(lsb_release -cs) stable" > /etc/apt/sources.list.d/docker.list
-
-RUN export DEBIAN_FRONTEND=noninteractive \
-    && apt-get update && apt-get -y install --no-install-recommends \
-        docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
-    # Clean up
-    && apt-get autoremove -y && apt-get clean -y && rm -rf /var/lib/apt/lists/* 
-
-# Add at least a version of rails to work with
-#
-# `gem update --system` with no version resolves via the rubygems-update gem,
-# which (unlike a plain `gem install`) does not exclude prereleases — it picks
-# up whatever the newest published version is, beta or not. That silently
-# installs a prerelease Bundler alongside RubyGems' own stable default gem,
-# and downstream `bundle` invocations then "take over" to the mismatched
-# version, loading a second copy of RubyGems' vendored URI library and
-# producing a wall of "already initialized constant Gem::URI::*" warnings on
-# every `bundle` command in images built from this one. Pin to the current
-# stable release explicitly and bump it deliberately when upgrading.
+# Global gems: rake, the pinned Rails, foreman and rufo.
 #
 # Rails gets a minimum 8.1 patch (`~> 8.1.4` and `>= 8.1.4.1`: the 8.1.4.1
 # security release or a later 8.1.x, never 8.2), so an image never ships a Rails
 # older than 8.1.4.1, whatever day it is built. Raise it with each Rails security
 # release (docs/adr/0003-ruby-and-rails-versions-pinned.md). It gets its own
 # `gem install`: RubyGems refuses --version together with several gem names.
-RUN gem update --system 4.0.20 \
-    && gem update rake \
+#
+# RubyGems and Bundler 4.0.20 come from thecore-common. rubocop and ruby-lsp are not global gems:
+# every app and ATOM brings its own through its Gemfile, and the CI line installs its pinned rubocop.
+# /usr/local/bundle is opened to every user (1777) in this same layer: a separate `chmod -R` would
+# copy every gem file into a second layer (~105 MB, #79). Any user, vscode or the host user a
+# Workspace renames it to, can then install gems.
+RUN gem update rake \
     && gem install rails -v '~> 8.1.4' -v '>= 8.1.4.1' \
-    && gem install foreman rufo rubocop ruby-lsp
-
-RUN mkdir -p /usr/local/bundle \
+    && gem install foreman rufo \
+    && rm -rf /root/.gem /usr/local/bundle/cache/*.gem \
     && chmod -R 1777 /usr/local/bundle
 
-# Creating the git clones of thecore gems.
-# Useful to have them already inside the dev environment if the need to customize them arises.
-# Otherwise the gem installed ones will suffice to the needs of thecore development.
-RUN useradd -ms /bin/bash vscode \
-    && usermod -aG sudo vscode \
-    && usermod -aG docker vscode \
+# vscode, the user CI jobs run as, in sudo (passwordless) and docker. Only the Docker CLI is
+# installed, which creates no docker group: it is made here, so the group exists for the host
+# daemon's socket and for the rename a Workspace runs (scripts/thecore-host-user.sh).
+RUN groupadd -r docker \
+    && useradd -ms /bin/bash vscode \
+    && usermod -aG sudo,docker vscode \
     && echo '%sudo ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
 
 # The rename a Workspace's derived image runs to make vscode the host user
@@ -90,5 +69,6 @@ RUN echo 'export THECORE_APP_DIR=$(thecore-app-dir.sh)' >> ~/.bashrc \
 
 WORKDIR /workspaces/project
 
-COPY build/thecore.vsix /etc/thecore/
+# The extension version the motd compares a scaffold with (scripts/thecore-motd.sh). The extension
+# itself is not bundled: it comes from the extension stores.
 COPY build/thecore-version.txt /etc/thecore/

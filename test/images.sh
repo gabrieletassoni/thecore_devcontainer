@@ -49,10 +49,10 @@ mkdir -p "$WORK/bin"; printf '#!/bin/bash\nexec %s %s "$@"\n' "${DOCKER[*]:0:${#
 chmod +x "$WORK/bin/docker"
 
 # The build context: the repository's files as git sees them (tracked and new, not ignored), plus
-# the dev image's build/ inputs, which the pre-build hook makes from the submodule: a stand-in here.
+# the dev image's build/ input, which the pre-build hook reads from the submodule: a stand-in here.
 CTX=$WORK/ctx; mkdir -p "$CTX"
 git ls-files -co --exclude-standard -z | tar --null -T - -cf - | tar -xf - -C "$CTX"
-mkdir -p "$CTX/build"; : > "$CTX/build/thecore.vsix"; echo 0.0.0 > "$CTX/build/thecore-version.txt"
+mkdir -p "$CTX/build"; echo 0.0.0 > "$CTX/build/thecore-version.txt"
 
 build() { # build NAME DOCKERFILE TAG
   local rc=0
@@ -100,21 +100,86 @@ for cmd in gcc cc g++ make git ssh sudo docker dockerd containerd nano vim vi; d
 done
 dev_pkgs=$(in_image "$RUNTIME" "dpkg-query -W -f='\${Package}\n' | grep -E -- '-dev(:|$)' || true")
 if [ -z "$dev_pkgs" ]; then ok "no -dev package"; else fail "-dev packages: $(echo $dev_pkgs)"; fi
+# Every item the research marked "drop" (spec #74), in every image. The .NET dependency set is
+# liblttng-ust1: its other members (libgssapi-krb5-2, libicu-dev, libstdc++6) come with the Ruby base.
 drop="locales-all software-properties-common libvips-dev libvips-tools libgirepository1.0-dev geoip-database
-  gridsite-clients freetds-dev libcap-dev libcups2-dev libgcc1 apt-transport-https lsb-release
-  docker-ce docker-ce-cli containerd.io git openssh-client sudo build-essential"
+  gridsite-clients freetds-dev libcap-dev libcups2-dev liblttng-ust1 libgcc1 apt-transport-https lsb-release
+  docker-ce containerd.io"
+# The dev conveniences: they come from devcontainer features in a Workspace, never from an image.
+conveniences="lsof htop strace net-tools psmisc ncdu nano vim-tiny less dialog man-db jq zip iproute2"
+installed() { # installed IMAGE PACKAGES...: prints those installed
+  in_image "$1" "for p in ${*:2}; do dpkg-query -W -f='\${Status}' \$p 2>/dev/null | grep -q 'install ok installed' && echo \$p; done; true"
+}
 # shellcheck disable=SC2086 # one word per package
-present=$(in_image "$RUNTIME" "for p in $(echo $drop); do dpkg-query -W -f='\${Status}' \$p 2>/dev/null | grep -q 'install ok installed' && echo \$p; done; true")
+present=$(installed "$RUNTIME" $drop $conveniences docker-ce-cli git openssh-client sudo build-essential)
 if [ -z "$present" ]; then ok "none of the dropped packages"; else fail "dropped packages present: $(echo $present)"; fi
 
+locale_checks() { # locale_checks IMAGE
+  local loc others warn name=${1%%:*}
+  loc=$(in_image "$1" 'echo "$LANG $LC_ALL $LANGUAGE"; locale -a')
+  if [[ "$loc" == "en_US.UTF-8 en_US.UTF-8 en_US.UTF-8"* ]]; then ok "$name: LANG, LC_ALL, LANGUAGE are en_US.UTF-8"; else fail "$name: locale env: $loc"; fi
+  if grep -qx 'en_US.utf8' <<< "$loc"; then ok "$name: en_US.UTF-8 is generated"; else fail "$name: en_US.UTF-8 not generated: $loc"; fi
+  others=$(grep -vxE 'en_US\.UTF-8 .*|C|C\.utf8|POSIX|en_US\.utf8' <<< "$loc" || true)
+  if [ -z "$others" ]; then ok "$name: no other locale"; else fail "$name: other locales: $(echo $others)"; fi
+  warn=$(in_image "$1" 'locale > /dev/null' || true)
+  if [ -z "$warn" ]; then ok "$name: locale settles without warnings"; else fail "$name: locale warns: $warn"; fi
+}
+
 echo ""; echo "=== locale: en_US.UTF-8 only ==="
-loc=$(in_image "$RUNTIME" 'echo "$LANG $LC_ALL $LANGUAGE"; locale -a')
-if [[ "$loc" == "en_US.UTF-8 en_US.UTF-8 en_US.UTF-8"* ]]; then ok "LANG, LC_ALL, LANGUAGE are en_US.UTF-8"; else fail "locale env: $loc"; fi
-if grep -qx 'en_US.utf8' <<< "$loc"; then ok "en_US.UTF-8 is generated"; else fail "en_US.UTF-8 not generated: $loc"; fi
-others=$(grep -vxE 'en_US\.UTF-8 .*|C|C\.utf8|POSIX|en_US\.utf8' <<< "$loc" || true)
-if [ -z "$others" ]; then ok "no other locale"; else fail "other locales: $(echo $others)"; fi
-warn=$(in_image "$RUNTIME" 'locale > /dev/null' || true)
-if [ -z "$warn" ]; then ok "locale settles without warnings"; else fail "locale warns: $warn"; fi
+locale_checks "$RUNTIME"
+locale_checks "$COMMON"
+locale_checks "$DEV"
+
+echo ""; echo "=== the full base and the dev image: build, CI and development (#79) ==="
+for img in "$COMMON" "$DEV"; do
+  name=${img%%:*}
+  # shellcheck disable=SC2086 # one word per package
+  present=$(installed "$img" $drop $conveniences)
+  if [ -z "$present" ]; then ok "$name: none of the dropped packages or dev conveniences"; else fail "$name: present: $(echo $present)"; fi
+  missing=$(in_image "$img" 'for c in gcc g++ make git ssh rsync sudo wget unzip gpg ps curl ping pdftoppm convert smbclient docker; do command -v $c > /dev/null || echo $c; done')
+  if [ -z "$missing" ]; then ok "$name: build tools, git, ssh, rsync, sudo, the Docker CLI and the runtime tools"; else fail "$name: lacks $(echo $missing)"; fi
+  if in_image "$img" 'docker buildx version && docker compose version' > /dev/null; then ok "$name: docker buildx and compose plugins"
+  else fail "$name: no buildx or compose plugin"; fi
+  for cmd in dockerd containerd containerd-shim-runc-v2 runc; do
+    if out=$(in_image "$img" "command -v $cmd"); then fail "$name: $cmd present: $out"; else ok "$name: no $cmd"; fi
+  done
+  missing=$(in_image "$img" "for p in libvips42 libpq5 libxml2 libxslt1.1 libyaml-0-2 libffi8 zlib1g libssl3; do dpkg-query -W -f='\${Status}' \$p 2>/dev/null | grep -q 'install ok installed' || echo \$p; done")
+  if [ -z "$missing" ]; then ok "$name: the runtime base's libraries"; else fail "$name: lacks $(echo $missing)"; fi
+done
+
+echo ""; echo "=== the dev image as a CI job image: vscode, no devcontainer feature needed ==="
+if [ "$("${DOCKER[@]}" run --rm "$DEV" whoami 2>&1)" = vscode ]; then ok "runs as vscode"; else fail "does not run as vscode"; fi
+groups=$("${DOCKER[@]}" run --rm "$DEV" id -nG 2>&1)
+for g in sudo docker; do
+  if grep -qw "$g" <<< "$groups"; then ok "vscode is in $g"; else fail "vscode not in $g: $groups"; fi
+done
+if "${DOCKER[@]}" run --rm "$DEV" sudo -n true > /dev/null 2>&1; then ok "passwordless sudo"; else fail "sudo asks for a password"; fi
+mode=$(in_image "$DEV" 'stat -c %a /usr/local/bundle')
+if [ "$mode" = 1777 ]; then ok "/usr/local/bundle is 1777"; else fail "/usr/local/bundle is $mode"; fi
+if "${DOCKER[@]}" run --rm "$DEV" touch /usr/local/bundle/probe > /dev/null 2>&1; then
+  ok "vscode writes into /usr/local/bundle"
+else fail "vscode cannot write into /usr/local/bundle"; fi
+# One layer installs the global gems and opens /usr/local/bundle: a separate recursive chmod would
+# copy every gem file into a second layer (~105 MB, research #38).
+big_chmod=$("${DOCKER[@]}" history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' "$DEV" \
+  | awk -F'\t' '$2 ~ /chmod[^;&]*\/usr\/local\/bundle/ && $2 !~ /gem install/ && $1 ~ /MB|GB/' || true)
+if [ -z "$big_chmod" ]; then ok "no layer only re-permissions the installed gems"; else fail "duplicate chmod layer: $big_chmod"; fi
+gems=$(in_image "$DEV" 'gem list --no-versions')
+for g in rake rails foreman rufo; do
+  if grep -qx "$g" <<< "$gems"; then ok "global gem $g"; else fail "global gem $g missing"; fi
+done
+for g in rubocop ruby-lsp; do
+  if grep -qx "$g" <<< "$gems"; then fail "global gem $g still installed"; else ok "no global $g"; fi
+done
+if in_image "$DEV" 'ls /etc/thecore/*.vsix' > /dev/null; then fail "the bundled thecore.vsix is still there"; else ok "no bundled thecore.vsix"; fi
+if in_image "$DEV" 'test -s /etc/thecore/thecore-version.txt' > /dev/null; then ok "the extension version for the motd is kept"
+else fail "/etc/thecore/thecore-version.txt missing"; fi
+if in_image "$DEV" 'test -x /usr/bin/thecore-host-user.sh && test -x /usr/bin/thecore-workspace-render.sh && test -d /usr/share/thecore/workspace-template && test -d /usr/share/thecore/workspace-guide' > /dev/null; then
+  ok "the rename script, the renderer, the template and the guide are in place"
+else fail "rename script, renderer, template or guide missing"; fi
+if out=$("${DOCKER[@]}" run --rm "$DEV" bash -ic 'true' 2>&1); [ -z "$(grep -iE 'error|denied|not found|chown' <<< "$out")" ]; then
+  ok "an interactive shell starts cleanly"
+else fail "interactive shell: $out"; fi
 
 echo ""; echo "=== OS licences kept in both bases ==="
 for img in "$RUNTIME" "$COMMON"; do
