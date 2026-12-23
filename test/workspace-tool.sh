@@ -203,6 +203,112 @@ rc=0; out=$(tw_in "$WS" db frobnicate 2>&1) || rc=$?
 check "an unknown db action fails with the script's usage line and exit code 2 (rc $rc)" bash -c '[ "$0" -eq 2 ] && grep -qi usage <<< "$1"' "$rc" "$out"
 TW_OPTS=()
 
+# ── new with a forge (#91) ────────────────────────────────────────────────────
+echo "=== new with a forge ==="
+# No real forge is touched: fake gh and glab (test/fixtures/fake-forge) come
+# first on PATH, record every call in $FORGES/calls.jsonl and hand out local
+# bare repos as clone URLs.
+FORGES=$WORK/forges; mkdir -p "$FORGES"
+IMAGE_PATH=$("${DOCKER[@]}" run --rm "$DEV" printenv PATH)
+FORGE_OPTS=(-v "$REPO/test/fixtures/fake-forge:/fake-forge:ro" -e "PATH=/fake-forge:$IMAGE_PATH" -e "FAKE_FORGE_ROOT=$FORGES")
+TW_OPTS=("${FORGE_OPTS[@]}")
+# forge_q '<ruby expression>': evaluated over calls (the recorded calls, as
+# hashes: cli host method endpoint body), printed; calls_of(cli) are one tool's.
+forge_q() {
+  "${DOCKER[@]}" run --rm -i -v "$WORK:$WORK" "$DEV" ruby -rjson -e "
+    calls = File.exist?('$FORGES/calls.jsonl') ? File.readlines('$FORGES/calls.jsonl').map { |l| JSON.parse(l) } : []
+    puts($1)" < /dev/null
+}
+reset_calls() { rm -f "$FORGES/calls.jsonl"; }
+# the bare repo a fake forge created
+gh_bare=$FORGES/github/test-dev/ws-gh.git
+
+reset_calls
+rc=0; out=$(tw new ws-gh --forge github --owner test-dev 2>&1) || rc=$?
+check "new ws-gh --forge github --owner test-dev succeeds (rc $rc: $out)" [ "$rc" -eq 0 ]
+check "it creates the repo under the authenticated user, private" \
+  [ "$(forge_q 'calls.select { |c| c["cli"] == "gh" && c["method"] == "POST" && c["endpoint"] == "user/repos" }.map { |c| [c["body"]["name"], c["body"]["private"]].join(" ") }.join(",")')" = "ws-gh true" ]
+check "the forge's repo has release/3 at the Workspace's commit" \
+  [ "$(git -C "$gh_bare" rev-parse release/3 2> /dev/null)" = "$(git -C "$WORK/ws-gh" rev-parse HEAD 2> /dev/null)" ]
+check "origin is the forge's repo and release/3 tracks it" \
+  [ "$(git -C "$WORK/ws-gh" remote get-url origin 2> /dev/null)|$(git -C "$WORK/ws-gh" rev-parse --abbrev-ref '@{u}' 2> /dev/null)" = "$gh_bare|origin/release/3" ]
+check "the default branch is set to release/3 after the push" \
+  [ "$(forge_q 'calls.select { |c| c["method"] == "PATCH" && c["endpoint"] == "repos/test-dev/ws-gh" }.map { |c| c["body"]["default_branch"] }.compact.join(",")')" = release/3 ]
+# the rulesets, by what they protect
+rules() { forge_q "calls.select { |c| c['endpoint'] == 'repos/test-dev/ws-gh/rulesets' }.map { |c| c['body'] }.$1"; }
+check "release/3 can be neither force-pushed nor deleted, by anyone" \
+  [ "$(rules 'select { |r| r["target"] == "branch" && r["conditions"]["ref_name"]["include"] == ["refs/heads/release/3"] && r["enforcement"] == "active" && (r["bypass_actors"] || []).empty? }.map { |r| r["rules"].map { |x| x["type"] }.sort }.inspect')" = '[["deletion", "non_fast_forward"]]' ]
+check "release/3 changes go through pull requests with no approvals" \
+  [ "$(rules 'flat_map { |r| r["target"] == "branch" ? r["rules"] : [] }.select { |x| x["type"] == "pull_request" }.map { |x| x["parameters"]["required_approving_review_count"] }.inspect')" = "[0]" ]
+check "the umbrella lets Maintainers and admins push to release/3 directly (sync)" \
+  [ "$(rules 'select { |r| r["rules"].any? { |x| x["type"] == "pull_request" } }.flat_map { |r| r["bypass_actors"] }.map { |a| [a["actor_type"], a["actor_id"], a["bypass_mode"]].join(":") }.sort.join(" ")')" = "RepositoryRole:2:always RepositoryRole:5:always" ]
+check "the umbrella requires no status check (it has no pipeline)" \
+  [ "$(rules 'flat_map { |r| r["rules"] }.count { |x| x["type"] == "required_status_checks" }')" = 0 ]
+check "stable tags are protected and rc tags left free" \
+  [ "$(rules 'select { |r| r["target"] == "tag" }.map { |r| r["conditions"]["ref_name"].values_at("include", "exclude") }.uniq.inspect')" = '[[["refs/tags/[0-9]*.[0-9]*.[0-9]*"], ["refs/tags/*-rc.*"]]]' ]
+check "stable tags can be neither moved nor deleted, and only Maintainers and admins create them" \
+  bash -c '[ "$0" = "[\"creation\", \"deletion\", \"non_fast_forward\", \"update\"]" ] && [ "$1" = "[\"creation\"]" ]' \
+  "$(rules 'select { |r| r["target"] == "tag" }.flat_map { |r| r["rules"].map { |x| x["type"] } }.sort.inspect')" \
+  "$(rules 'select { |r| r["target"] == "tag" && !(r["bypass_actors"] || []).empty? }.flat_map { |r| r["rules"].map { |x| x["type"] } }.inspect')"
+check "secret scanning and push protection are turned on" \
+  [ "$(forge_q 'calls.map { |c| c["body"] && c["body"]["security_and_analysis"] }.compact.map { |s| [s["secret_scanning"]["status"], s["secret_scanning_push_protection"]["status"]].join(" ") }.join(",")')" = "enabled enabled" ]
+check "it makes no glab call" [ "$(forge_q 'calls.count { |c| c["cli"] == "glab" }')" = 0 ]
+check "it prints the repo's page" grep -q "https://github.com/test-dev/ws-gh" <<< "$out"
+
+reset_calls
+rc=0; out=$(tw new ws-org --forge github --owner acme-org --public 2>&1) || rc=$?
+check "an organisation owner gets its repo there, public with --public (rc $rc: $out)" \
+  [ "$(forge_q 'calls.select { |c| c["method"] == "POST" && c["endpoint"].end_with?("/repos") }.map { |c| [c["endpoint"], c["body"]["private"]].join(" ") }.join(",")')" = "orgs/acme-org/repos false" ]
+
+reset_calls
+rc=0; out=$(tw new ws-gl --owner https://gitlab.example.test/acme/tools 2>&1) || rc=$?
+gl_bare=$FORGES/gitlab/gitlab.example.test/acme/tools/ws-gl.git
+check "new ws-gl --owner <a GitLab group's URL> succeeds (rc $rc: $out)" [ "$rc" -eq 0 ]
+check "every call goes through glab api to the URL's host" \
+  [ "$(forge_q 'calls.map { |c| [c["cli"], c["host"]].join(" ") }.uniq.join(",")')" = "glab gitlab.example.test" ]
+check "it looks the group up, then creates a private project in it" \
+  [ "$(forge_q 'calls.select { |c| c["endpoint"].start_with?("namespaces/") || c["endpoint"] == "projects" }.map { |c| [c["method"], c["endpoint"], c["body"] && c["body"].values_at("name", "namespace_id", "visibility").join(" ")].compact.join(" ") }.join(",")')" = "GET namespaces/acme%2Ftools,POST projects ws-gl $(forge_q 'puts "acme/tools".sum') private" ]
+check "it prints the project's page" grep -q "https://gitlab.example.test/acme/tools/ws-gl" <<< "$out"
+check "the project has release/3 at the Workspace's commit" \
+  [ "$(git -C "$gl_bare" rev-parse release/3 2> /dev/null)" = "$(git -C "$WORK/ws-gl" rev-parse HEAD 2> /dev/null)" ]
+check "the default branch is release/3" \
+  [ "$(forge_q 'calls.select { |c| c["method"] == "PUT" }.map { |c| c["body"]["default_branch"] }.compact.join(",")')" = release/3 ]
+check "release/3 is re-protected: no force push, merges by Maintainers, Maintainers may push (umbrella)" \
+  [ "$(forge_q 'calls.select { |c| c["endpoint"].include?("protected_branches") }.map { |c| [c["method"], c["body"] && c["body"].values_at("name", "push_access_level", "merge_access_level", "allow_force_push").join(" ")].compact.join(" ") }.join(",")')" = "DELETE,POST release/3 40 40 false" ]
+check "the umbrella does not require a pipeline to merge (it has none)" \
+  [ "$(forge_q 'calls.count { |c| c["body"] && c["body"]["only_allow_merge_if_pipeline_succeeds"] }')" = 0 ]
+check "tags are protected for Maintainers" \
+  [ "$(forge_q 'calls.select { |c| c["endpoint"].end_with?("protected_tags") }.map { |c| [c["body"]["name"], c["body"]["create_access_level"]].join(" ") }.join(",")')" = "*.*.* 40" ]
+
+# where the forge and owner come from, and failures
+reset_calls
+rc=0; out=$(tw new ws-bad --forge bitbucket --owner x 2>&1) || rc=$?
+check "an unknown forge is a usage error, nothing written (rc $rc)" bash -c '[ "$0" -eq 2 ] && [ ! -e "$1/ws-bad" ] && grep -q bitbucket <<< "$2"' "$rc" "$WORK" "$out"
+rc=0; out=$(tw new ws-bad --forge github 2>&1) || rc=$?
+check "--forge without --owner is a usage error, nothing written (rc $rc)" bash -c '[ "$0" -eq 2 ] && [ ! -e "$1/ws-bad" ] && grep -q -- --owner <<< "$2"' "$rc" "$WORK" "$out"
+rc=0; out=$(TW_OPTS=("${FORGE_OPTS[@]}" -e FAKE_GH_AUTH=none); tw new ws-bad --forge github --owner test-dev 2>&1) || rc=$?
+check "gh not logged in: new fails before writing anything, saying so (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && [ ! -e "$1/ws-bad" ] && grep -q "gh auth login" <<< "$2"' "$rc" "$WORK" "$out"
+rc=0; out=$(tw new ws-bad --forge gitlab --owner missing/group 2>&1) || rc=$?
+check "a GitLab group that does not exist: new fails before writing anything (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && [ ! -e "$1/ws-bad" ] && grep -q "missing/group" <<< "$2"' "$rc" "$WORK" "$out"
+rc=0; out=$(tw new ws-bad --owner some-group 2>&1) || rc=$?
+check "a plain --owner without --forge is a usage error (rc $rc)" bash -c '[ "$0" -eq 2 ] && [ ! -e "$1/ws-bad" ]' "$rc" "$WORK"
+check "a plain --owner on gitlab goes to gitlab.com" [ "$(forge_q 'calls.select { |c| c["cli"] == "glab" }.map { |c| c["host"] }.uniq.join(",")')" = gitlab.com ]
+mkdir -p "$WORK/again"
+rc=0; out=$(tw_in "$WORK/again" new ws-gh --forge github --owner test-dev 2>&1) || rc=$?
+check "a repo name taken on the forge: fails naming it, the local Workspace is kept (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -q "already exists" <<< "$1" && [ -f "$2/again/ws-gh/.thecore-workspace-stamp.json" ]' "$rc" "$out" "$WORK"
+rc=0; help_new=$(tw help new 2>&1) || rc=$?
+check "help new lists --forge, --owner and --public" bash -c 'for o in --forge --owner --public; do grep -q -- "$o" <<< "$0" || exit 1; done' "$help_new"
+TW_OPTS=()
+
+# the forge resolution's other sources (WORKSPACE.md, the umbrella's origin):
+# the tool's own unit tests, in the image's Ruby
+rc=0; out=$("${DOCKER[@]}" run --rm -i --user "$(id -u):$(id -g)" -v "$REPO:/repo:ro" -w /repo/workspace-tool -e HOME=/tmp "$DEV" \
+  bash -c 'for t in test/*_test.rb; do ruby -Ilib "$t" || exit 1; done' < /dev/null 2>&1) || rc=$?
+check "workspace-tool's unit tests pass (rc $rc: $(grep -E 'Failure|Error|runs,' <<< "$out" | head -5 | tr '\n' ' '))" [ "$rc" -eq 0 ]
+
 # ── update ────────────────────────────────────────────────────────────────────
 echo "=== update ==="
 # Two dev image "versions", only ever local: the image under test re-tagged as
