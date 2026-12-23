@@ -62,6 +62,7 @@ build_call=$(grep "^build " "$DOCKER_LOG" | head -1)
 
 assert_contains "$build_call" "-f Dockerfile.common"           "correct dockerfile"
 assert_contains "$build_call" "--build-arg THECORE_VERSION=3"  "version build-arg injected"
+assert_contains "$build_call" "--build-arg THECORE_IMAGE_VERSION=3.$(date +%Y).$(date +%-m).$(date +%-d)" "image version build-arg injected (thecore-workspace stamps it)"
 assert_contains "$build_call" "-t gabrieletassoni/thecore-common:latest"  "tag :latest"
 assert_contains "$build_call" "-t gabrieletassoni/thecore-common:3"       "tag :MAJOR"
 
