@@ -24,7 +24,14 @@ RUN packages=$(sed -e 's/#.*//' /tmp/WORKSPACE.packages | xargs) \
          && apt-get clean -y && rm -rf /var/lib/apt/lists/*; \
        fi \
     && rm -f /tmp/WORKSPACE.packages
+# Bundler reads each app's and ATOM's own .bundle/config (its local settings:
+# path, the linked Gemfile.workspace), as outside a container: the ruby base
+# image points every app at /usr/local/bundle, the dev image's shell at the old
+# single app's folder. A relative BUNDLE_APP_CONFIG is taken from the app's root.
+ENV BUNDLE_APP_CONFIG=.bundle
 USER ${HOST_USER:-vscode}
 # The host logins are bind-mounted below these: created here, they stay the
-# user's instead of root's.
-RUN mkdir -p "$HOME/.config" "$HOME/.docker"
+# user's instead of root's. The dev image's .bashrc exports its own
+# BUNDLE_APP_CONFIG: the line appended last wins.
+RUN mkdir -p "$HOME/.config" "$HOME/.docker" \
+    && echo 'export BUNDLE_APP_CONFIG=.bundle' >> "$HOME/.bashrc"
