@@ -60,7 +60,6 @@ else
   CTX=$WORK/ctx; mkdir -p "$CTX"
   git ls-files -z --cached --others --exclude-standard | grep -zv '^submodules/' | xargs -0 cp --parents -t "$CTX"
   mkdir -p "$CTX/build"
-  [ -f build/thecore.vsix ] && cp build/thecore.vsix "$CTX/build/" || : > "$CTX/build/thecore.vsix"
   [ -f build/thecore-version.txt ] && cp build/thecore-version.txt "$CTX/build/" || echo 0.0.0 > "$CTX/build/thecore-version.txt"
   echo "building the dev image (Dockerfile.dev)..."
   if ! DOCKER_BUILDKIT=1 "${DOCKER[@]}" build -q -f "$CTX/Dockerfile.dev" -t "$DEV" "$CTX" > "$WORK/dev-build.log" 2>&1; then
