@@ -21,6 +21,9 @@ writes it into a Workspace. Never edit a rendered copy: change it here.
 - `rails/database.yml` is not rendered: it is the standard `database.yml` of host apps and ATOM dummy
   apps (database names from the folder), which spec 3's generators emit; `thecore-workspace-db.sh`
   follows the same naming rule.
+- `generated/.devcontainer/devcontainer-lock.json` locks the devcontainer features: regenerate it
+  after changing them with `npx -y @devcontainers/cli@0 upgrade --workspace-folder
+  workspace-template/generated` (`test/workspace.sh` brings the Workspace up with `--frozen-lockfile`).
 - In every file, `{{WORKSPACE_NAME}}` and `{{THECORE_MAJOR}}` are replaced with the render's
   arguments.
 - `.devcontainer/host-identity.sh` and `.devcontainer/heal-stale-containers.sh` are not copied here:
