@@ -170,8 +170,9 @@ Builds and pushes a Ruby gem:
 - Installs Docker CE + Compose plugin (from official Docker APT repo)
 - Installs: `git-flow`, `graphviz`, `python3-pip`
 - Installs Ruby gems: `rails ~> 8.1.4, >= 8.1.4.1` (minimum 8.1 patch, never 8.2; `docs/adr/0003-ruby-and-rails-versions-pinned.md`), `foreman`, `rufo`, `rubocop`, `ruby-lsp`
-- Creates user `vscode` with passwordless sudo and docker group membership
-- Configures `~/.bashrc` for the `vscode` user:
+- Creates user `vscode` with passwordless sudo and docker group membership; the published image runs as `vscode` (CI jobs)
+- Ships `/usr/bin/thecore-host-user.sh`, which a Workspace's derived image runs to rename `vscode` to the host user (name, uid, gid, HOME; `docs/agents/devcontainer.md`)
+- Configures `~/.bashrc` for whatever user it ends up as (no `chown`, no literal `vscode`):
   - `THECORE_APP_DIR`, the mounted app's folder (`thecore-app-dir.sh`: `/workspaces/app` or `/workspaces/project/backend`)
   - `APPBIN=$THECORE_APP_DIR/bin`
   - `COMPOSE_PROJECT_NAME=thecore_test`
