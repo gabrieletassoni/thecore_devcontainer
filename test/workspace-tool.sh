@@ -81,7 +81,7 @@ check "rubocop is clean on workspace-tool/ (rc $rc: $(grep -E '^[CWEF]:' <<< "$o
 echo "=== help ==="
 rc=0; out=$(tw help 2>&1) || rc=$?
 check "help lists the commands and exits 0 (rc $rc)" [ "$rc" -eq 0 ]
-for c in new db help; do
+for c in new update db help; do
   check "help lists $c" grep -qE "^  $c( |$)" <<< "$out"
 done
 rc=0; no_args=$(tw 2>&1) || rc=$?
@@ -154,7 +154,7 @@ while IFS= read -r line; do
   check "CLAUDE.md documents $c with help's intent" bash -c 'grep -qF "thecore-workspace $1" <<< "$0" && grep -qF "$2" <<< "$0"' "$section" "$c" "$intent"
 done < <(tw help | grep -E '^  [a-z]')
 check "CLAUDE.md says which skill flows use the commands" grep -q '/implement' <<< "$section"
-for c in new db help; do
+for c in new update db help; do
   check "help $c's skill flows line is in CLAUDE.md" \
     bash -c 'f=$(sed -n "s/^Skill flows: //p" <<< "$1"); [ -n "$f" ] && grep -qF "$f" <<< "$0"' "$section" "$(tw help "$c")"
 done
@@ -202,5 +202,121 @@ check "db create at the umbrella root fails with the script's own message (rc $r
 rc=0; out=$(tw_in "$WS" db frobnicate 2>&1) || rc=$?
 check "an unknown db action fails with the script's usage line and exit code 2 (rc $rc)" bash -c '[ "$0" -eq 2 ] && grep -qi usage <<< "$1"' "$rc" "$out"
 TW_OPTS=()
+
+# ── update ────────────────────────────────────────────────────────────────────
+echo "=== update ==="
+# Two dev image "versions", only ever local: the image under test re-tagged as
+# <repo>:<its version>, and a next one built on it whose template differs (a
+# changed devcontainer.json, a new guide page, a removed one). The tool inside
+# runs `docker run` against the host daemon, so it gets the socket.
+SOCK=/var/run/docker.sock
+if [ ! -S "$SOCK" ]; then
+  echo "SKIP update: no $SOCK to give the tool"
+else
+  UP_REPO=thecore-test/workspace-tool-update-$$
+  UP_OLD=$IMAGE_VERSION; UP_NEXT=3.2099.12.30; UP_LATEST=3.2099.12.31
+  UP_DEV=$DEV
+  # A dev image built on a published thecore-common older than #79 has no Docker
+  # CLI: the section adds the official one (test only; the real image has it).
+  if ! "${DOCKER[@]}" run --rm "$DEV" bash -c 'command -v docker' > /dev/null 2>&1; then
+    UP_DEV=$UP_REPO:with-cli; TAGS+=("$UP_DEV")
+    mkdir -p "$WORK/cli-ctx"
+    printf 'ARG BASE\nFROM docker:27-cli AS cli\nFROM ${BASE}\nCOPY --from=cli /usr/local/bin/docker /usr/local/bin/docker\n' > "$WORK/cli-ctx/Dockerfile"
+    "${DOCKER[@]}" build -q --build-arg BASE="$DEV" -t "$UP_DEV" "$WORK/cli-ctx" > /dev/null
+  fi
+  "${DOCKER[@]}" tag "$UP_DEV" "$UP_REPO:$UP_OLD"; TAGS+=("$UP_REPO:$UP_OLD")
+  mkdir -p "$WORK/next-ctx"
+  cat > "$WORK/next-ctx/Dockerfile" <<'DOCKERFILE'
+ARG BASE
+FROM ${BASE}
+USER root
+RUN printf '// next version marker\n' >> /usr/share/thecore/workspace-template/generated/.devcontainer/devcontainer.json \
+    && printf '# A rule page new in the next version\n' > /usr/share/thecore/workspace-guide/rules/next-version-rule.md \
+    && rm /usr/share/thecore/workspace-guide/rules/secrets.md \
+    && echo 3.2099.12.30 > /usr/share/thecore/workspace-tool/VERSION
+DOCKERFILE
+  if ! "${DOCKER[@]}" build -q --build-arg BASE="$UP_DEV" -t "$UP_REPO:$UP_NEXT" "$WORK/next-ctx" > "$WORK/next-build.log" 2>&1; then
+    fail "the next-version image builds: $(tail -5 "$WORK/next-build.log")"
+  fi
+  TAGS+=("$UP_REPO:$UP_NEXT")
+  "${DOCKER[@]}" tag "$UP_REPO:$UP_NEXT" "$UP_REPO:$UP_LATEST"; TAGS+=("$UP_REPO:$UP_LATEST")
+  # The published tag list, as the registry's API returns it (Docker Hub v2):
+  # floating tags and other majors are not candidates.
+  cat > "$WORK/tags.json" <<JSON
+{"count": 7, "next": null, "results": [
+  {"name": "latest"}, {"name": "3"}, {"name": "$UP_LATEST"}, {"name": "4.2100.1.1"},
+  {"name": "$UP_NEXT"}, {"name": "$UP_OLD"}, {"name": "2.2099.12.31"}]}
+JSON
+  TW_OPTS=(-v "$SOCK:$SOCK" --group-add "$(stat -c %g "$SOCK")"
+    -e THECORE_WORKSPACE_DEV_IMAGE="$UP_REPO" -e THECORE_WORKSPACE_TAGS_URL="$WORK/tags.json")
+
+  DEV_SAVED=$DEV; DEV=$UP_DEV
+  tw new ws-up > /dev/null 2>&1
+  UWS=$WORK/ws-up; UG=(git -C "$UWS")
+  printf 'HOST_USER=me\n' > "$UWS/.devcontainer/.env"
+  printf '\nOur own notes.\n' >> "$UWS/WORKSPACE.md"
+  "${UG[@]}" add WORKSPACE.md && "${UG[@]}" -c user.name=T -c user.email=t@example.test commit -qm "docs: our notes"
+  mkdir -p "$UWS/apps" && printf 'staged, not part of update\n' > "$UWS/apps/staged.txt" && "${UG[@]}" add apps/staged.txt
+  owned_before=$(cd "$UWS" && sha256sum WORKSPACE.md GLOSSARY.md WORKSPACE.compose.yml WORKSPACE.packages .devcontainer/.env)
+  head_before=$("${UG[@]}" rev-parse HEAD)
+  ustamp() { "${DOCKER[@]}" run --rm -i -v "$WORK:$WORK" "$DEV" ruby -rjson -e "s = JSON.parse(File.read('$UWS/.thecore-workspace-stamp.json')); $1" < /dev/null; }
+
+  rc=0; out=$(tw_in "$UWS/apps" update --to "$UP_NEXT" 2>&1) || rc=$?
+  check "update --to $UP_NEXT from a subfolder succeeds (rc $rc: $(tail -3 <<< "$out" | tr '\n' ' '))" [ "$rc" -eq 0 ]
+  check "the derived Dockerfile's FROM is pinned to that exact version" \
+    grep -qx "ARG DEV_IMAGE=$UP_REPO:$UP_NEXT" "$UWS/.devcontainer/Dockerfile"
+  check "so is the dev image compose passes to it" grep -qF -- "-$UP_REPO:$UP_NEXT}" "$UWS/.devcontainer/docker-compose.yml"
+  check "the generated files come from that version's template" grep -q "next version marker" "$UWS/.devcontainer/devcontainer.json"
+  check "a generated file new in that version is written" [ -f "$UWS/docs/guide/rules/next-version-rule.md" ]
+  check "a generated file that version no longer has is removed" [ ! -e "$UWS/docs/guide/rules/secrets.md" ]
+  check "the Workspace-owned files and .devcontainer/.env are untouched" \
+    [ "$(cd "$UWS" && sha256sum WORKSPACE.md GLOSSARY.md WORKSPACE.compose.yml WORKSPACE.packages .devcontainer/.env)" = "$owned_before" ]
+  check "the stamp records $UP_NEXT" [ "$(ustamp 'puts s["thecore_devcontainer"]')" = "$UP_NEXT" ]
+  check "the stamp lists the new file, not the removed one" \
+    bash -c 'grep -qx docs/guide/rules/next-version-rule.md <<< "$0" && ! grep -qx docs/guide/rules/secrets.md <<< "$0"' "$(ustamp 'puts s["files"].keys')"
+  check "each stamped checksum is the updated file's sha256" bash -c '
+    cd "$0" && while IFS=" " read -r sum f; do [ "$(sha256sum "$f" | cut -d" " -f1)" = "$sum" ] || { echo "$f"; exit 1; }; done' "$UWS" \
+    < <(ustamp 's["files"].each { |f, sum| puts "#{sum} #{f}" }')
+  check "it prints the rebuild instruction" grep -qi "rebuild" <<< "$out"
+  check "it made one commit on top" [ "$("${UG[@]}" rev-list --count "$head_before..HEAD")" = 1 ]
+  check "the commit is the developer's, conventional, naming the version" \
+    bash -c '[ "$0" = "Test Dev|chore(workspace): update generated files to thecore_devcontainer $1" ]' \
+    "$("${UG[@]}" log -1 --format='%an|%s')" "$UP_NEXT"
+  check "the commit holds the update and nothing staged before it" \
+    bash -c '! grep -qx apps/staged.txt <<< "$0" && grep -qx .thecore-workspace-stamp.json <<< "$0" && grep -qx docs/guide/rules/secrets.md <<< "$0"' \
+    "$("${UG[@]}" show --name-only --format= HEAD)"
+  check "what was staged before is still staged, everything else committed" \
+    [ "$("${UG[@]}" status --porcelain)" = "A  apps/staged.txt" ]
+
+  rc=0; out=$(tw_in "$UWS" update 2>&1) || rc=$?
+  check "update with no --to takes the latest published version of the major (rc $rc: $(tail -2 <<< "$out" | tr '\n' ' '))" \
+    bash -c '[ "$0" -eq 0 ] && grep -qx "ARG DEV_IMAGE=$1" "$2/.devcontainer/Dockerfile"' "$rc" "$UP_REPO:$UP_LATEST" "$UWS"
+  check "and stamps it" [ "$(ustamp 'puts s["thecore_devcontainer"]')" = "$UP_LATEST" ]
+  head_before=$("${UG[@]}" rev-parse HEAD)
+  rc=0; out=$(tw_in "$UWS" update 2>&1) || rc=$?
+  check "updating to the version it is at changes and commits nothing (rc $rc: $out)" \
+    bash -c '[ "$0" -eq 0 ] && [ "$1" = "$2" ] && grep -qi "already" <<< "$3"' "$rc" "$("${UG[@]}" rev-parse HEAD)" "$head_before" "$out"
+
+  # hand edits: refused, naming the file, nothing written
+  printf '// my edit\n' >> "$UWS/.devcontainer/devcontainer.json"
+  rm -f "$UWS/docs/guide/rules/next-version-rule.md"
+  before=$(cd "$UWS" && "${UG[@]}" status --porcelain && cat .devcontainer/Dockerfile .thecore-workspace-stamp.json)
+  rc=0; out=$(tw_in "$UWS" update --to "$UP_NEXT" 2>&1) || rc=$?
+  check "after a hand edit update refuses (rc $rc)" [ "$rc" -eq 1 ]
+  check "naming the edited file" grep -qF .devcontainer/devcontainer.json <<< "$out"
+  check "and the removed one" grep -qF docs/guide/rules/next-version-rule.md <<< "$out"
+  check "and changes nothing" [ "$(cd "$UWS" && "${UG[@]}" status --porcelain && cat .devcontainer/Dockerfile .thecore-workspace-stamp.json)" = "$before" ]
+  rc=0; tw_in "$UWS" update --force > /dev/null 2>&1 || rc=$?
+  check "there is no force flag (usage error, rc $rc)" [ "$rc" -eq 2 ]
+  "${UG[@]}" checkout -q -- .devcontainer docs/guide 2> /dev/null || true
+
+  rc=0; out=$(tw_in "$UWS" update --to 4.2100.1.1 2>&1) || rc=$?
+  check "a version of another major is refused (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -qi major <<< "$1"' "$rc" "$out"
+  rc=0; out=$(tw_in "$UWS" update --to not-a-version 2>&1) || rc=$?
+  check "a malformed version is a usage error (rc $rc)" [ "$rc" -eq 2 ]
+  rc=0; out=$(tw_in "$WORK" update 2>&1) || rc=$?
+  check "outside a Workspace update fails saying so (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -qi stamp <<< "$1"' "$rc" "$out"
+  TW_OPTS=(); DEV=$DEV_SAVED
+fi
 
 finish
