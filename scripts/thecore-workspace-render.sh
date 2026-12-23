@@ -14,7 +14,13 @@
 # /usr/share/thecore/workspace-template. The guide is $THECORE_WORKSPACE_GUIDE,
 # else the workspace-guide folder next to the template. The template's README
 # says how to add files.
-# Tested by test/workspace.sh.
+# CLAUDE.md's command section (between COMMANDS_BEGIN and COMMANDS_END) is
+# filled with `thecore-workspace help --markdown`, the tool's command source:
+# $THECORE_WORKSPACE_TOOL, else ../workspace-tool/bin/thecore-workspace next to
+# this script (a checkout), else thecore-workspace on PATH (the dev image).
+# With THECORE_WORKSPACE_MANIFEST=<file>, the generated files (paths relative to
+# the target, one per line) are written to <file>: thecore-workspace stamps them.
+# Tested by test/workspace.sh and test/workspace-tool.sh.
 
 # Generated folders replaced whole at every render.
 MANAGED_DIRS=(.devcontainer docs/guide)
@@ -22,6 +28,8 @@ MANAGED_DIRS=(.devcontainer docs/guide)
 KEEP=(.devcontainer/.env)
 BEGIN_MARK='# BEGIN thecore-workspace'
 END_MARK='# END thecore-workspace'
+COMMANDS_BEGIN='<!-- BEGIN thecore-workspace commands'
+COMMANDS_END='<!-- END thecore-workspace commands'
 
 die() { echo "thecore-workspace-render.sh: $*" >&2; exit 1; }
 usage() { echo "usage: thecore-workspace-render.sh <target folder> <workspace name> <thecore major>" >&2; exit 2; }
@@ -41,6 +49,12 @@ fi
   || die "no Workspace template at $template"
 guide=${THECORE_WORKSPACE_GUIDE:-$template/../workspace-guide}
 [ -d "$guide/rules" ] || die "no Workspace guide at $guide"
+tool=${THECORE_WORKSPACE_TOOL:-}
+if [ -z "$tool" ]; then
+  tool="$(cd "$(dirname "$0")" && pwd)/../workspace-tool/bin/thecore-workspace"
+  [ -x "$tool" ] || tool=$(command -v thecore-workspace) || die "thecore-workspace not found (it fills CLAUDE.md's command section)"
+fi
+commands=$("$tool" help --markdown) || die "$tool help --markdown failed"
 
 subst() { sed -e "s/{{WORKSPACE_NAME}}/$name/g" -e "s/{{THECORE_MAJOR}}/$major/g" "$1"; }
 
@@ -69,6 +83,19 @@ done
 (cd "$template/generated" && find . -type f -print0) | while IFS= read -r -d '' rel; do
   put "$template/generated/$rel" "$target/${rel#./}"
 done
+# CLAUDE.md's command section, from the tool's command source.
+claude=$target/CLAUDE.md
+if grep -q "^$COMMANDS_BEGIN" "$claude" 2> /dev/null; then
+  printf '%s\n' "$commands" > "$claude.commands.$$"
+  awk -v begin="$COMMANDS_BEGIN" -v end="$COMMANDS_END" -v body="$claude.commands.$$" '
+    index($0, begin) == 1 { print; while ((getline line < body) > 0) print line; skip = 1; next }
+    skip && index($0, end) == 1 { skip = 0 }
+    skip { next }
+    { print }
+  ' "$claude" > "$claude.render.$$"
+  rm -f "$claude.commands.$$"
+  mv -f "$claude.render.$$" "$claude"
+fi
 # The Workspace guide, whose rule pages CLAUDE.md imports.
 (cd "$guide" && find . -type f -print0) | while IFS= read -r -d '' rel; do
   put "$guide/$rel" "$target/docs/guide/${rel#./}"
@@ -92,5 +119,13 @@ awk -v begin="$BEGIN_MARK" -v end="$END_MARK" -v block="$block" '
   END { if (!done) { if (NR > 0) print ""; print block } }
 ' "$gi" > "$gi.render.$$"
 mv -f "$gi.render.$$" "$gi"
+
+# The generated files, for the version stamp.
+if [ -n "${THECORE_WORKSPACE_MANIFEST:-}" ]; then
+  {
+    (cd "$template/generated" && find . -type f) | sed 's|^\./||'
+    (cd "$guide" && find . -type f) | sed 's|^\./|docs/guide/|'
+  } | sort > "$THECORE_WORKSPACE_MANIFEST"
+fi
 
 echo "thecore-workspace-render.sh: rendered Workspace $name (Thecore $major) in $target"

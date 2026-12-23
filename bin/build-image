@@ -32,6 +32,7 @@ export DOCKERTAG="$DOCKERUSER/$IMAGE_NAME"
 
 docker build -f "$DOCKERFILE" \
     --build-arg THECORE_VERSION="${MAJOR}" \
+    --build-arg THECORE_IMAGE_VERSION="${DOCKERVERSION}" \
     -t "${DOCKERTAG}:latest" \
     -t "${DOCKERTAG}:${DOCKERVERSION}" \
     -t "${DOCKERTAG}:${MAJOR}" \

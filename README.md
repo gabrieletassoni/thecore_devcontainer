@@ -15,6 +15,16 @@ Build order is always: **runtime → common → dev → deploy**.
 
 App images build in two stages: gems on `thecore-common`, the app on `thecore` (`docker/Dockerfile`, the default `app-compile.sh` uses). An app with its own `Dockerfile` must build the same way: the deploy image has no compiler.
 
+## Starting a Workspace
+
+A Thecore Workspace (one folder holding host apps, ATOMs and companions, with one devcontainer) is created and maintained by `thecore-workspace`, which ships in the dev image. The first one needs only Docker: from the folder that will hold it, run the published dev image as yourself, with the folder mounted at its own path and your git identity for the first commit:
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" -e GIT_AUTHOR_NAME="$(git config user.name)" -e GIT_AUTHOR_EMAIL="$(git config user.email)" gabrieletassoni/vscode-devcontainers-thecore:3 thecore-workspace new my-workspace
+```
+
+It creates `my-workspace/` as a git repo on `release/3` with the generated devcontainer, `CLAUDE.md` and layout and a version stamp, and commits them. Then open it in VS Code and reopen it in its container: from there on run `thecore-workspace` inside the devcontainer (`thecore-workspace help` lists the commands).
+
 ## Building
 
 ```bash

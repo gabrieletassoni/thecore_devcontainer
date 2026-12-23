@@ -10,8 +10,8 @@ writes it into a Workspace. Never edit a rendered copy: change it here.
 - The **Workspace guide** comes from `workspace-guide/` next to this folder (dev image:
   `/usr/share/thecore/workspace-guide/`) and is rendered into `docs/guide/`, replaced whole. The
   generated `CLAUDE.md` imports `WORKSPACE.md` and every page of `docs/guide/rules/`, nothing else;
-  its command section (between the `thecore-workspace commands` markers) is filled by
-  `thecore-workspace`.
+  its command section (between the `thecore-workspace commands` markers) is filled by the renderer
+  with `thecore-workspace help --markdown`, the tool's command source.
 - `owned/` is **created once**: a file is written only when the Workspace has none, and never
   overwritten. These are the Workspace's own files (`WORKSPACE.md`, `WORKSPACE.compose.yml`,
   `WORKSPACE.packages`, `GLOSSARY.md`, `docs/adr/`) and the layout folders' `.gitkeep`.
