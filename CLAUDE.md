@@ -26,7 +26,7 @@ This repository builds and publishes the three Docker images (`gabrieletassoni/t
 - `.devcontainer/` — this repo's own devcontainer, incl. the canonical `heal-stale-containers.sh`, `docker-socket-gid.sh` and `host-identity.sh`
 - `workspace-template/` — the single source of every Workspace's devcontainer, `CLAUDE.md` and layout; `scripts/thecore-workspace-render.sh` renders it (both shipped in the dev image)
 - `submodules/thecore_code_extension/` — VS Code extension (branch `release/3`)
-- `test/` — standalone bash suites; `docs/adr/` — decisions; `docs/research/` — research notes behind them (`puma-sizing.md`); `version` — the major version
+- `test/` — standalone bash suites; `docs/adr/` — decisions; `docs/research/` — research notes behind them (`puma-sizing.md`; `workspace-alternative-gemfile.md`: how `thecore-workspace link` overlays local ATOMs without touching the real Gemfile, #86); `version` — the major version
 
 ## Read before working on…
 
