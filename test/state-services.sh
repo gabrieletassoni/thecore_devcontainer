@@ -72,9 +72,6 @@ if docker compose version >/dev/null 2>&1; then
   assert_eq "$(docker compose -f $C -f $N config --services 2>/dev/null | sort | tr '\n' ' ' | sed 's/ $//')" \
     "backend db proxy worker" "the merged stack runs proxy, db, backend and worker"
   assert_eq "$(grep -n -i -E 'redis|cache' <<<"$merged" || true)" "" "the merged config has no cache and no REDIS_URL"
-  grep -q 'DATABASE_URL: postgres://postgres:postgres@db/postgres?pool=30' <<<"$merged" \
-    && ok "DATABASE_URL keeps pool=30 (room for Solid Cable's connections)" \
-    || fail "DATABASE_URL keeps pool=30"
 else
   echo "  skipped: no docker compose CLI"
 fi

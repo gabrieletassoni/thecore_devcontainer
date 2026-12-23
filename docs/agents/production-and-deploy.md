@@ -6,7 +6,7 @@
 
 Three services form the production stack, and PostgreSQL is its only state service: Solid Queue and Solid Cable live in the app's database, so there is no `cache` and no `REDIS_URL` (stage 2 of thecore ADR 0017, `docs/adr/0009-no-cache-postgresql-is-the-only-state-service.md`):
 - **db**: PostgreSQL 15, data persisted at `/root/persistence/$COMPOSE_PROJECT_NAME/db`
-- **backend**: Rails app — entrypoint runs `db:create`, `db:migrate`, `thecore:db:seed`, `assets:clobber`, `assets:precompile`, then `rails s` (all steps unconditional — convention over configuration)
+- **backend**: Rails app — entrypoint runs `db:create`, `db:migrate`, `thecore:db:seed`, `assets:clobber`, `assets:precompile`, sizes Puma (`puma-workers.sh`, see Limits below), then `rails s` (all steps unconditional — convention over configuration)
 - **worker**: Solid Queue (`entrypoint-jobs.sh` execs `bundle exec bin/jobs`), waits for backend health before starting. Its healthcheck, `healthcheck-jobs.sh`, is healthy while this container's supervisor and one of its workers have a heartbeat in `solid_queue_processes` within `THECORE_JOBS_HEALTHCHECK_MAX_AGE` (default 150 s) and their pids run in the container; it needs only the app's `pg` gem, no Sidekiq. `stop_grace_period: 30s` lets Solid Queue's 5 s `shutdown_timeout` finish and deregister. `entrypoint-sidekiq.sh` still works (it execs `entrypoint-jobs.sh`) for hand-written installer compose files, whose `sidekiqmon` healthcheck must be replaced by hand. See `docs/adr/0008-worker-runs-solid-queue-healthcheck-on-heartbeat.md`.
 
 When a stack gets this compose for the first time, `docker-deploy.sh`'s `up -d --remove-orphans` removes its old `cache` container. Redis' anonymous `/data` volume stays dangling on the Docker host (the deploy's `docker image prune -f` doesn't remove volumes), so delete it by hand. Deploy it only to a stack that has already booted the Solid Queue version with `REDIS_URL` set, so its first-boot import of pending Sidekiq jobs has run. Hand-written customer compose files keep `cache` until their own empty import; the Thecore Installer drains Redis into Solid Queue inside its own Cold upgrade and drops it in the same update (ADR 0009, 2026-12-20 amendment).
@@ -26,13 +26,38 @@ Optional: `ADMIN_PASSWORD` — the first admin's password. If `ADMIN_PASSWORD` i
 
 `backend` and `worker` also load the installation's own `.env` file as `env_file: ${CUSTOMER_ENV_FILE:-/dev/null}` (`docker-deploy.sh` exports `CUSTOMER_ENV_FILE`), so an app can read a variable of its own, set per installation in `vendor/deploytargets/<provider>/<customer>.env`, without adding it to `x-vars`. `x-vars` still wins on any name both define. See `docs/adr/0002-customer-env-file-reaches-containers.md`, tested by `test/deploy-env-passthrough.sh`.
 
+### Limits, Puma workers and connection pools (ADR 0011)
+
+All optional, in the installation's `.env` file. With none set, the containers have no limit and the backend runs one Puma process, as before; the pools are smaller than the old 30 for both services, because each now matches what its processes can use.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `BACKEND_MEM_LIMIT`, `WORKER_MEM_LIMIT`, `DB_MEM_LIMIT` | none | memory limit of the container (`3g`, `512m`); over it, a process is killed |
+| `BACKEND_CPUS`, `WORKER_CPUS`, `DB_CPUS` | none | CPU limit (`2`, `0.5`) |
+| `WEB_CONCURRENCY` | worked out | number of Puma workers; set, it always wins |
+| `RAILS_MAX_THREADS` | `5` | threads per Puma process |
+| `BACKEND_DATABASE_POOL` | threads + 7 | connections per Puma process |
+| `WORKER_DATABASE_POOL` | `6` | connections per Solid Queue process (there are four) |
+| `DATABASE_POOL` | none | both pools at once, as before; a service's own variable beats it. An installation that sets it keeps that value for both |
+| `HOST_MEMORY_RESERVE_MB` | `1024` | memory `memory-budget.sh` keeps for the system |
+
+At every start `puma-workers.sh` (sourced by `entrypoint.sh` just before the server) takes the smallest of:
+
+- memory: (`memory.max` in MB - 300) / 350;
+- CPU: `cpu.max`, rounded down;
+- connections: (PostgreSQL's `max_connections` - 13 - 4 × the worker's pool) / connections per Puma process, that is the pool, or threads + 7 if that is more. The 13 are PostgreSQL's 3 reserved ones and 10 spare; the 4 are Solid Queue's processes. With the default pool, 6, that is 37 in all.
+
+It runs **one process**, with `WEB_CONCURRENCY` unset, when the result is 1 or less, when the memory or the CPU limit is missing, when a figure can't be read, or with a thecore_auth_commons older than 3.19.0 (each process would have its own failed-login count). One `Puma:` line in the backend's log gives the result and what decided it. No compose file may put `WEB_CONCURRENCY` in `environment:`: it would beat the installation's file. The entrypoint changes the pool only where the compose sets `DATABASE_POOL_OVER_THREADS`: another compose's `DATABASE_URL` stays as it is.
+
+Before each `compose up`, `docker-deploy.sh` runs `memory-budget.sh` on the Docker host. It adds up the limits of the running stacks, of the one being deployed (counted once, with its new limits) and the reserve, and warns when they exceed the host's memory. It lists the containers without a limit as not counted, changes nothing and never stops the deploy.
+
 ### Deployment Script (`scripts/docker-deploy.sh`)
 
 This script handles multi-customer, multi-provider deployments:
 - Reads deploy targets from `vendor/deploytargets/PROVIDER/`
 - Each provider directory can have `docker_host` (production) or `docker_TARGETENV_host` (staging, etc.)
 - Each `*.env` file in a provider directory represents one customer deployment
-- Connects via SSH (`remote_exec`) and rsyncs (`remote_rsync`) compose files and `installation-secrets.sh`, exports the host's `secrets.env` (ADR 0004), then runs `docker compose up -d` with `CUSTOMER_ENV_FILE` set to that customer's `.env` (passed to the containers, see Production Services above)
+- Connects via SSH (`remote_exec`) and rsyncs (`remote_rsync`) compose files, `installation-secrets.sh` and `memory-budget.sh`, exports the host's `secrets.env` (ADR 0004), then runs `docker compose up -d` with `CUSTOMER_ENV_FILE` set to that customer's `.env` (passed to the containers, see Production Services above)
 - After each customer's `compose up` it reclaims disk with `docker image prune -f`: dangling images only, never containers. Several installations share a Docker host (Labs gets every `TARGETENV=dev` deploy), and an overlapping deploy's `worker`/`proxy` sit in Created while its backend turns healthy: the former `docker system prune -f` deleted them (`service "worker" has no container to start`, issue #34). Never prune containers here; tested by `test/deploy-image-prune.sh`
 - Set `TARGETENV` environment variable to target non-production environments
 - With `TARGETENV=dev` (Labs), after each customer's `compose up` it runs `labs-admin-credentials.sh`: the Initial administrator's password lives in the GitLab group `installations/labs` as `LABS_ADMIN_PASSWORD_<COMPOSE_PROJECT_NAME>`, created with a new password when missing (never rotated while it exists). Needs `LABS_CREDENTIALS_TOKEN` (a group access token of `installations/labs`); without it the Labs deploy exits 4 before deploying any customer, and a failure of the step itself also exits 4. See `docs/adr/0010-labs-admin-passwords-in-gitlab-variables.md`

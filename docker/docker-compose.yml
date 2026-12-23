@@ -11,7 +11,6 @@ x-vars: &vars
   RAILS_LOG_TO_STDOUT: "true"
   RAILS_RELATIVE_URL_ROOT: /
   RAILS_SERVE_STATIC_FILES: "true"
-  DATABASE_URL: postgres://postgres:postgres@db/postgres?pool=${DATABASE_POOL:-30}
   ALLOW_MULTISESSIONS: "true"
   RAILS_MAX_THREADS: ${RAILS_MAX_THREADS:-5}
   SESSION_TIMEOUT_IN_MINUTES: ${SESSION_TIMEOUT_IN_MINUTES:-31}
@@ -31,9 +30,14 @@ x-vars: &vars
   FRONTEND_URL: https://${FE_SUBDOMAIN}.${BASE_DOMAIN}
   RAILS_LOG_LEVEL: ${RAILS_LOG_LEVEL:-info}
 
+# Optional limits per service (ADR 0011): <SERVICE>_MEM_LIMIT (3g, 512m) and <SERVICE>_CPUS (2, 0.5)
+# in the installation's .env; 0, the default, is no limit. The backend's entrypoint works out Puma's
+# workers from its own.
 services: 
   db:
     image: postgres:15-bookworm
+    mem_limit: ${DB_MEM_LIMIT:-0}
+    cpus: ${DB_CPUS:-0}
     logging:
       driver: "json-file"
       options:
@@ -55,6 +59,8 @@ services:
 
   backend:
     image: ${IMAGE_TAG_BACKEND}
+    mem_limit: ${BACKEND_MEM_LIMIT:-0}
+    cpus: ${BACKEND_CPUS:-0}
     logging:
       driver: "json-file"
       options:
@@ -71,6 +77,12 @@ services:
     env_file: ${CUSTOMER_ENV_FILE:-/dev/null}
     environment:
       <<: *vars
+      # Connections per Puma process (ADR 0011): BACKEND_DATABASE_POOL, else DATABASE_POOL, else the
+      # threads + 7 (Action Cable's), which the entrypoint works out: 12 here is for 5 threads.
+      DATABASE_URL: postgres://postgres:postgres@db/postgres?pool=${BACKEND_DATABASE_POOL:-${DATABASE_POOL:-12}}
+      DATABASE_POOL: ${BACKEND_DATABASE_POOL:-${DATABASE_POOL:-}}
+      DATABASE_POOL_OVER_THREADS: 7
+      WORKER_DATABASE_POOL: ${WORKER_DATABASE_POOL:-${DATABASE_POOL:-6}} # to count the worker's connections
     ulimits:
       nofile:
         soft: 65536
@@ -86,6 +98,8 @@ services:
 
   worker:
     image: ${IMAGE_TAG_BACKEND}
+    mem_limit: ${WORKER_MEM_LIMIT:-0}
+    cpus: ${WORKER_CPUS:-0}
     logging:
       driver: "json-file"
       options:
@@ -108,6 +122,9 @@ services:
     env_file: ${CUSTOMER_ENV_FILE:-/dev/null}
     environment:
       <<: *vars
+      # Connections per Solid Queue process (ADR 0011): WORKER_DATABASE_POOL, else DATABASE_POOL, else 6
+      # (each of the four needs at most its 3 threads + 2).
+      DATABASE_URL: postgres://postgres:postgres@db/postgres?pool=${WORKER_DATABASE_POOL:-${DATABASE_POOL:-6}}
     ulimits:
       nofile:
         soft: 65536

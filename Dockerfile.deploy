@@ -2,9 +2,9 @@ ARG THECORE_VERSION=3
 FROM gabrieletassoni/thecore-common:${THECORE_VERSION}
 
 USER root
-# Add the entrypoints and the worker's healthcheck
+# Add the entrypoints, Puma's sizing and the worker's healthcheck
 RUN mkdir -p "/bin/thecore_container"
-COPY docker/entrypoint*.sh docker/healthcheck-jobs.sh docker/healthcheck-jobs.rb "/bin/thecore_container/"
+COPY docker/entrypoint*.sh docker/puma-workers.sh docker/healthcheck-jobs.sh docker/healthcheck-jobs.rb "/bin/thecore_container/"
 RUN chmod +x /bin/thecore_container/entrypoint*.sh /bin/thecore_container/healthcheck-jobs.sh
 
 RUN mkdir -p /app/vendor/bundle

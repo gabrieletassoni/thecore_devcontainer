@@ -4,7 +4,7 @@
 
 Thecore ADR 0017 moves release/3 to Solid Queue, and its second stage takes Redis out: Action Cable moves to Solid Cable on the app's own connection, and the failed-login limit uses an in-memory store. Its only other user was `thecore_background_jobs`' first-boot import of pending Sidekiq jobs, which reads `REDIS_URL` once and skips itself when it is blank. The ADR's 2026-12-05 amendment lets the devcontainer's compose drop `cache` once every Labs stack has booted the new version once. That had happened by 2026-12-05.
 
-**Decision**: `docker/docker-compose.yml` runs `db`, `backend` and `worker` only. `cache`, `REDIS_URL` and every `depends_on: cache` are removed, and so is `cache` from `docker-compose.net.yml`. `DATABASE_URL` keeps `pool=30`, which leaves room for Solid Cable's connections. This supersedes ADR 0007.
+**Decision**: `docker/docker-compose.yml` runs `db`, `backend` and `worker` only. `cache`, `REDIS_URL` and every `depends_on: cache` are removed, and so is `cache` from `docker-compose.net.yml`. `DATABASE_URL` keeps `pool=30`, which leaves room for Solid Cable's connections. *(Superseded on 2026-12-23 by ADR 0011: the pool is now per service, threads + 7 for the backend and 6 for the worker.)* This supersedes ADR 0007.
 
 ## Consequences
 
