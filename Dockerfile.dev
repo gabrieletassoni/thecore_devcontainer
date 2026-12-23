@@ -57,6 +57,10 @@ RUN useradd -ms /bin/bash vscode \
     && usermod -aG docker vscode \
     && echo '%sudo ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
 
+# The rename a Workspace's derived image runs to make vscode the host user
+# (#74, test/host-identity.sh). The published image itself stays vscode for CI.
+COPY scripts/thecore-host-user.sh /usr/bin/
+
 USER vscode
 
 # The app folder is looked up on every shell (thecore-app-dir.sh): /workspaces/app
@@ -66,13 +70,11 @@ RUN echo 'export THECORE_APP_DIR=$(thecore-app-dir.sh)' >> ~/.bashrc \
     && echo 'export PS1="\e[32m\u\e[0m ► \e[96m\W\e[0m [\e[31m\$(git rev-parse --abbrev-ref HEAD 2>/dev/null)\e[0m:\e[33m\$(tr -d '\n' < \$THECORE_APP_DIR/version 2>/dev/null)\e[0m] \$ "' >> ~/.bashrc \
     && echo 'export APPBIN=$THECORE_APP_DIR/bin' >> ~/.bashrc \
     && echo 'export COMPOSE_PROJECT_NAME=thecore_test' >> ~/.bashrc \
-    && echo 'export CODEBIN=$(find $HOME/.vscode-server/bin/* -maxdepth 1 -mindepth 1 -name bin)' >> ~/.bashrc \
+    && echo 'export CODEBIN=$(find $HOME/.vscode-server/bin/* -maxdepth 1 -mindepth 1 -name bin 2>/dev/null)' >> ~/.bashrc \
     && echo 'export PATH=$GEM_HOME/bin:$PATH:$APPBIN:$CODEBIN' >> ~/.bashrc \
     && echo 'export BUNDLE_APP_CONFIG=$THECORE_APP_DIR/.bundle' >> ~/.bashrc \
     && echo "mkdir -p ~/.bundle && touch ~/.bundle/config" >> ~/.bashrc \
-    && echo 'mkdir -p "$THECORE_APP_DIR/.bundle" && touch "$THECORE_APP_DIR/.bundle/config"' >> ~/.bashrc \
-    && echo '[ "$(stat -c %U ~)" = vscode ] || sudo chown -R vscode:vscode ~' >> ~/.bashrc \
-    && echo '[ "$(stat -c %U "$THECORE_APP_DIR")" = vscode ] || sudo chown -R vscode:vscode "$THECORE_APP_DIR"' >> ~/.bashrc \
+    && echo 'if [ -d "$THECORE_APP_DIR" ]; then mkdir -p "$THECORE_APP_DIR/.bundle" && touch "$THECORE_APP_DIR/.bundle/config"; fi' >> ~/.bashrc \
     && echo 'thecore-motd.sh' >> ~/.bashrc \
     && bundle config set path /workspaces/project/backend/vendor/bundle
 
