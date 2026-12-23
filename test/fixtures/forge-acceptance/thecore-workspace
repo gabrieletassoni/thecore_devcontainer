@@ -1,0 +1,12 @@
+#!/bin/bash
+# A stand-in for thecore-workspace in test/forge-acceptance.sh: logs its arguments and creates the
+# repo on the fake forge, as the real one does (test/workspace-tool.sh covers the real one).
+# STUB_FAIL=<command>: that command creates its repo, then fails.
+set -euo pipefail
+echo "$*" >> "$FAKE_FORGE_ROOT/commands"
+cmd=$1; shift
+[ "$1" = --new ] && shift
+name=$1
+gh api --method POST --input - user/repos <<< "{\"name\":\"$name\",\"private\":false}" > /dev/null
+[ "$cmd" != new ] || mkdir "$name"
+[ "${STUB_FAIL:-}" != "$cmd" ]
