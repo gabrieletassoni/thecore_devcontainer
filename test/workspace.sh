@@ -110,6 +110,37 @@ check "CLAUDE.md says it is generated and imports WORKSPACE.md" \
   bash -c 'grep -qi "never edit" "$0/CLAUDE.md" && grep -qx "@WORKSPACE.md" "$0/CLAUDE.md"' "$WS"
 check "WORKSPACE.md has its sections" bash -c 'for s in Tracker Forge "Gem servers" Repos Customers; do grep -qx "## $s" "$0/WORKSPACE.md" || exit 1; done' "$WS"
 
+# the shared CLAUDE.md, the rule pages it imports and the seeded glossary (#85)
+RULES=(branching-and-tags release-channels supported-majors cra-and-security-by-design secrets
+  conventional-commits-and-semver batched-releases full-ci latest-rails agent-first-human-complete
+  repo-claude-md)
+for r in "${RULES[@]}"; do
+  check "the guide's rule page $r is in docs/guide/rules/" [ -s "$WS/docs/guide/rules/$r.md" ]
+done
+# Claude Code's imports: an @path token outside code spans and fences.
+imports() { sed '/^```/,/^```/d' "$1" | sed 's/`[^`]*`//g' | grep -oE '(^|[[:space:]])@[^[:space:]]+' | sed 's/^[[:space:]]*@//'; }
+mapfile -t IMPORTS < <(imports "$WS/CLAUDE.md")
+check "CLAUDE.md imports something (${#IMPORTS[@]} imports)" [ "${#IMPORTS[@]}" -gt 0 ]
+for i in "${IMPORTS[@]}"; do
+  check "CLAUDE.md's import $i resolves" [ -f "$WS/$i" ]
+  check "CLAUDE.md's import $i is WORKSPACE.md or a rule page" \
+    bash -c '[ "$0" = WORKSPACE.md ] || [[ "$0" =~ ^docs/guide/rules/[a-z0-9-]+\.md$ ]]' "$i"
+done
+for f in "$WS"/docs/guide/rules/*.md; do
+  rel=${f#"$WS/"}
+  check "CLAUDE.md imports the rule page $rel" bash -c 'printf "%s\n" "${@:1}" | grep -qx "$0"' "$rel" "${IMPORTS[@]}"
+  check "the rule page $rel imports nothing" [ -z "$(imports "$f")" ]
+done
+check "CLAUDE.md's agent section: /ask-matt first" grep -q '/ask-matt' "$WS/CLAUDE.md"
+check "CLAUDE.md's agent section: own MR merged on green and a clean /code-review" \
+  bash -c 'grep -qi "merge" "$0" && grep -q "/code-review" "$0"' "$WS/CLAUDE.md"
+check "CLAUDE.md's agent section: never a stable host-app tag" grep -qi 'never create a stable host-app tag' "$WS/CLAUDE.md"
+check "CLAUDE.md gives the layout with a pointer to the guide" \
+  bash -c 'grep -q "^apps/<host-app>/" "$0" && grep -q "docs/guide/" "$0"' "$WS/CLAUDE.md"
+for t in Workspace "Host app" ATOM Companion "Workspace guide"; do
+  check "GLOSSARY.md is seeded with the term $t" grep -q "^\*\*$t\*\*" "$WS/GLOSSARY.md"
+done
+
 # the umbrella repo with fixture submodules: two host apps (one with a dash)
 # and one ATOM
 # A minimal Rails app (Active Record, minitest) in $1 with the standard
@@ -305,20 +336,23 @@ for f in WORKSPACE.md WORKSPACE.compose.yml WORKSPACE.packages GLOSSARY.md; do e
 echo "# 1. A decision" > "$WS/docs/adr/0001-a-decision.md"
 echo "# hand edit" >> "$WS/.devcontainer/devcontainer.json"
 echo "# hand edit" >> "$WS/CLAUDE.md"
+echo "# hand edit" >> "$WS/docs/guide/rules/secrets.md"
+touch "$WS/docs/guide/rules/stray.md"
 touch "$WS/.devcontainer/stray"
 sed -i 's|^/worktrees/$|# removed by hand|' "$WS/.gitignore"
 echo "/my-own-ignore" >> "$WS/.gitignore"
 cp -p "$WS/.devcontainer/.env" "$WORK/env.before"
-(cd "$WS" && find WORKSPACE.* GLOSSARY.md docs -type f -exec md5sum {} + | sort) > "$WORK/owned.before"
+(cd "$WS" && find WORKSPACE.* GLOSSARY.md docs/adr -type f -exec md5sum {} + | sort) > "$WORK/owned.before"
 
 rc=0; render "$WS" "$NAME" 3 > /dev/null 2>&1 || rc=$?
 check "re-renders an existing Workspace (rc $rc)" [ "$rc" -eq 0 ]
 check "the generated .devcontainer/ is rewritten (hand edit and stray file gone)" \
   diff -r -x .env "$FRESH/.devcontainer" "$WS/.devcontainer"
 check "CLAUDE.md is rewritten" cmp -s "$FRESH/CLAUDE.md" "$WS/CLAUDE.md"
+check "the generated docs/guide/ is rewritten (hand edit and stray page gone)" diff -r "$FRESH/docs/guide" "$WS/docs/guide"
 check "the host's .devcontainer/.env is kept" cmp -s "$WORK/env.before" "$WS/.devcontainer/.env"
 check "the Workspace-owned files are untouched" \
-  diff "$WORK/owned.before" <(cd "$WS" && find WORKSPACE.* GLOSSARY.md docs -type f -exec md5sum {} + | sort)
+  diff "$WORK/owned.before" <(cd "$WS" && find WORKSPACE.* GLOSSARY.md docs/adr -type f -exec md5sum {} + | sort)
 check "the managed .gitignore block is restored, once" \
   bash -c '[ "$(grep -cx "/worktrees/" "$0/.gitignore")" = 1 ] && [ "$(grep -c "BEGIN thecore-workspace" "$0/.gitignore")" = 1 ]' "$WS"
 check "lines outside the managed block are kept" grep -qx "/my-own-ignore" "$WS/.gitignore"

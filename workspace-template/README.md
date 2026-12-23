@@ -5,8 +5,13 @@ The single source of every Thecore Workspace's generated files (spec #75). The d
 writes it into a Workspace. Never edit a rendered copy: change it here.
 
 - `generated/` is **always rewritten**. Its files overwrite the Workspace's at every render; the
-  folders listed in the renderer's `MANAGED_DIRS` (`.devcontainer/`) are replaced whole, so a file
+  folders listed in the renderer's `MANAGED_DIRS` (`.devcontainer/`, `docs/guide/`) are replaced whole, so a file
   dropped here disappears from Workspaces too, except `.devcontainer/.env` (per host, gitignored).
+- The **Workspace guide** comes from `workspace-guide/` next to this folder (dev image:
+  `/usr/share/thecore/workspace-guide/`) and is rendered into `docs/guide/`, replaced whole. The
+  generated `CLAUDE.md` imports `WORKSPACE.md` and every page of `docs/guide/rules/`, nothing else;
+  its command section (between the `thecore-workspace commands` markers) is filled by
+  `thecore-workspace`.
 - `owned/` is **created once**: a file is written only when the Workspace has none, and never
   overwritten. These are the Workspace's own files (`WORKSPACE.md`, `WORKSPACE.compose.yml`,
   `WORKSPACE.packages`, `GLOSSARY.md`, `docs/adr/`) and the layout folders' `.gitkeep`.
