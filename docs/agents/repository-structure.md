@@ -47,6 +47,7 @@ thecore_devcontainer/
 │   ├── docker-deploy.sh    # Deploys to remote Docker hosts via SSH (DRY_RUN=1 supported)
 │   ├── gem-compile.sh      # Builds and pushes Ruby gems
 │   ├── thecore-host-user.sh # Renames vscode to the host user (name, uid, gid, HOME) in a Workspace's derived image; Dockerfile.dev also copies it, so the dev image has it even on an older base (#74)
+│   ├── thecore-workspace-render.sh # Renders workspace-template/ into a Workspace: generated parts rewritten, owned parts created once (spec #75)
 │   ├── thecore-app-dir.sh  # Prints the mounted app's folder (/workspaces/app or /workspaces/project/backend); used by ~/.bashrc (Dockerfile.dev)
 │   └── thecore-motd.sh     # Warns on shell login if the project's .devcontainer predates this image's extension version; called from ~/.bashrc (Dockerfile.dev)
 ├── os/                     # APT/dpkg config copied into images
@@ -63,6 +64,10 @@ thecore_devcontainer/
 │   ├── docker-socket-gid.sh      # initializeCommand, on the host: writes the docker.sock gid to .devcontainer/.env for compose's group_add (ADR 0006); canonical copy
 │   ├── host-identity.sh          # initializeCommand of a Workspace devcontainer, on the host: writes HOST_USER/UID/GID/HOME to .devcontainer/.env (#74); canonical copy
 │   └── library-scripts/
+├── workspace-template/     # The single Workspace template (dev image: /usr/share/thecore/workspace-template/); README says how to add files
+│   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept), CLAUDE.md
+│   ├── owned/              # created once: WORKSPACE.md, WORKSPACE.compose.yml, WORKSPACE.packages, GLOSSARY.md, docs/adr/, layout folders
+│   └── gitignore.block     # the managed block of the Workspace's .gitignore
 ├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host, 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
 ├── test/                   # Shell test suites (see `docs/agents/testing.md`)
 ├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger

@@ -43,3 +43,19 @@ Inside a Workspace devcontainer the developer is themselves: same user name, uid
 The published dev image itself is not renamed: it still runs as `vscode`, as CI jobs expect.
 
 Platforms: Linux is the target. On macOS (Docker Desktop) HOME is `/Users/<user>` and uid/gid are what the rename sets, best effort; from a Windows path the user stays `vscode`.
+
+### Workspace template
+
+Every Workspace's devcontainer, `CLAUDE.md` and layout come from one template, `workspace-template/`, which the dev image ships at `/usr/share/thecore/workspace-template/` together with its renderer `/usr/bin/thecore-workspace-render.sh <target folder> <workspace name> <thecore major>` (spec #75; the extension's `templates/setupDevContainer/` and thecore's `samples/devcontainer/` are no longer the source and are removed in later tickets). The renderer takes only those three arguments and asks nothing; the name must be a compose project name (lowercase, digits, `-`, `_`), the major a number. Spec 3's `thecore-workspace new`/`update` call it.
+
+- **Generated, always rewritten:** the files of `generated/` (`.devcontainer/`, `CLAUDE.md`). The folders in the renderer's `MANAGED_DIRS` (`.devcontainer/`) are replaced whole, so a hand edit or a stray file disappears; `.devcontainer/.env` (per host, gitignored) is kept. The `.gitignore` block between `# BEGIN thecore-workspace` and `# END thecore-workspace` (`worktrees/`, `.devcontainer/.env`, `Gemfile.workspace` and its lock) is replaced in place; every other line is the Workspace's.
+- **Workspace-owned, created once:** the files of `owned/` (`WORKSPACE.md`, `WORKSPACE.compose.yml`, `WORKSPACE.packages`, `GLOSSARY.md`, `docs/adr/`, and the `.gitkeep` of `apps/`, `atoms/`, `companions/`, `worktrees/`), written only when missing.
+- **Placeholders:** `{{WORKSPACE_NAME}}` and `{{THECORE_MAJOR}}` in any template file.
+- **Adding a file:** put it under `generated/` or `owned/` at its path in the Workspace; a new folder replaced whole goes in `MANAGED_DIRS`. The canonical `.devcontainer/host-identity.sh` and `heal-stale-containers.sh` are not duplicated in the template: `Dockerfile.dev` copies them into `generated/.devcontainer/` in the image.
+
+The rendered devcontainer:
+- `devcontainer.json`: compose files `docker-compose.yml` and `../WORKSPACE.compose.yml`; `initializeCommand` runs, on the host, the identity capture, the heal script and `host-logins.sh` (creates any missing `~/.claude`, `~/.claude.json`, `~/.config/gh`, `~/.config/glab-cli`, `~/.ssh`, `~/.docker/config.json`, so a mount never fails); the Workspace is mounted at `${localWorkspaceFolder}`, which is the `workspaceFolder`; `remoteUser`/`containerUser` are `${localEnv:USER}`, `updateRemoteUserUID` is false.
+- `Dockerfile`: the derived image, `FROM` the major's published dev image (`THECORE_DEV_IMAGE` in the environment overrides it, e.g. with a locally built one), the rename with the `.env` identity as build args, then `~/.config` and `~/.docker` created as the user (the mounts below them would otherwise make them root's). Its build context is the Workspace, cut to `WORKSPACE.packages` by `Dockerfile.dockerignore`.
+- `docker-compose.yml`: the compose project is named after the Workspace (`name:`); service `app` built from the Dockerfile, `sleep infinity`, with those host logins bind-mounted at the same paths (`${HOME}`: compose runs on the host), `~/.ssh` read-only. They are here and not in devcontainer.json's `mounts` because the devcontainer CLI turns those into compose short syntax and drops `readonly`.
+
+`test/workspace.sh` renders a Workspace with the dev image, adds fixture submodules and brings it up with the devcontainer CLI, with a throwaway host HOME.
