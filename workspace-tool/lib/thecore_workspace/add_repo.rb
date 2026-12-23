@@ -58,7 +58,14 @@ module ThecoreWorkspace
     def add(identity)
       branch = rails? ? "release/#{Workspace.major(@root)}" : nil
       check_branch!(branch) if branch
+      add_submodule(branch, identity)
+    end
+
+    # The submodule and its umbrella commit: cloned from @url, or the repo
+    # already in the folder (NewRepo), whose git folder moves under the umbrella's.
+    def add_submodule(branch, identity)
       Git.run!(@root, "submodule", "add", "-q", *(branch ? ["-b", branch] : []), "--", @url, @path)
+      Git.run!(@root, "submodule", "absorbgitdirs", "--", @path)
       bundler_config if rails?
       Git.run!(@root, "commit", "-q", "-m", "chore(workspace): add #{self.class::KIND} #{File.basename(@path)}",
                "--", ".gitmodules", @path, env: identity)

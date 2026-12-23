@@ -2,6 +2,7 @@
 
 require "open3"
 require "uri"
+require_relative "workspace"
 
 module ThecoreWorkspace
   # The forges the tool creates repos on (spec #76, #91): where a new repo goes
@@ -29,12 +30,17 @@ module ThecoreWorkspace
     #      owner is on $GITLAB_HOST, else gitlab.com;
     #   2. root's WORKSPACE.md, its Forge section's line `URL: <owner URL>`;
     #   3. root's origin remote (the umbrella's URL): its owner or group.
-    # Returns nil when none names one (a local-only repo).
+    # --forge alone, in a Workspace on that forge, means the Workspace's own
+    # owner there (2 or 3). Returns nil when none names one (a local-only repo).
     def resolve(forge: nil, owner: nil, root: nil)
-      return from_flags(forge, owner) if forge || owner
-      return nil unless root
+      own = owner ? nil : own_target(root)
+      return from_flags(forge, owner) if owner || (forge && own&.kind != forge)
 
-      from_workspace_md(root) || from_origin(root)
+      own
+    end
+
+    def own_target(root)
+      root && (from_workspace_md(root) || from_origin(root))
     end
 
     def adapter(target)
@@ -61,16 +67,8 @@ module ThecoreWorkspace
     # The Forge section of WORKSPACE.md names the owner of new repos with a
     # line `URL: https://<host>/<owner or group>` (a list item or bold key too).
     def from_workspace_md(root)
-      file = File.join(root, "WORKSPACE.md")
-      return nil unless File.file?(file)
-
-      section = File.read(file)[/^## Forge[ \t]*\n(.*?)(?=^## |\z)/m, 1].to_s
-      url = section[/^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?URL:(?:\*\*)?[ \t]*<?([^\s>]+)>?[ \t]*$/i, 1]
-      return nil unless url
-
-      raise Error, "WORKSPACE.md's Forge URL '#{url}' is not an http(s) URL" unless url?(url)
-
-      from_url(url)
+      url = Workspace.declared_url(root, "Forge")
+      url && from_url(url)
     end
 
     # An owner's or group's URL: its host and path (the forge from the host

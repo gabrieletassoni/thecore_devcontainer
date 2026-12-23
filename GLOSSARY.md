@@ -117,7 +117,7 @@ Each image is tagged `:latest`, `:MAJOR`, and `:MAJOR.YEAR.MONTH.DAY`.
 
 - All build scripts use `#!/bin/bash -e` (exit on first error); the tests under `test/` use `#!/bin/bash` + `set -euo pipefail`.
 - `bin/build-image` is the only caller of `bin/version.sh` and `bin/docker-push.sh`; individual build scripts no longer source these directly.
-- Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/extension-version.sh` (finds the VS Code extension in `submodules/*/` and writes its version to `build/thecore-version.txt`; the extension itself is not packaged or bundled, #79).
+- Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/extension-version.sh` (finds the VS Code extension in `submodules/*/` and writes its version to `build/thecore-version.txt`, and removes a locally built thecore_generators gem, `bin/thecore-generators-gem`'s, so a pushed image only takes the published one, #92; the extension itself is not packaged or bundled, #79).
 - All `docker build` commands pass `--build-arg THECORE_VERSION="${MAJOR}"` (enforced inside `bin/build-image`).
 
 ---

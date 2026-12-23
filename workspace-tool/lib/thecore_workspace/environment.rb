@@ -33,6 +33,16 @@ module ThecoreWorkspace
       "#{major || 0}.0.0.0-checkout"
     end
 
+    # The thecore_generators version `--new` generates with: the one
+    # Dockerfile.dev pins, which the dev image writes next to VERSION.
+    def generators_version
+      file = File.join(root, "THECORE_GENERATORS_VERSION")
+      return File.read(file).strip if File.file?(file)
+
+      pin = checkout && File.read(File.join(checkout, "Dockerfile.dev"))[/^ARG THECORE_GENERATORS_VERSION=(\S+)/, 1]
+      pin || raise(Error, "no thecore_generators version is pinned here: run this in the dev image")
+    end
+
     # The Thecore major, the first part of the version.
     def major
       version[/\A\d+/].to_i
