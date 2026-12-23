@@ -50,6 +50,15 @@ COPY workspace-template/ /usr/share/thecore/workspace-template/
 COPY workspace-guide/ /usr/share/thecore/workspace-guide/
 COPY .devcontainer/host-identity.sh .devcontainer/heal-stale-containers.sh /usr/share/thecore/workspace-template/generated/.devcontainer/
 
+# thecore-workspace, the Workspace tool (spec #76, test/workspace-tool.sh), and
+# this image's version, which it stamps into the Workspaces it renders
+# (bin/build-image passes the published tag's version; a local build says -local).
+ARG THECORE_VERSION
+ARG THECORE_IMAGE_VERSION
+COPY workspace-tool/ /usr/share/thecore/workspace-tool/
+RUN echo "${THECORE_IMAGE_VERSION:-${THECORE_VERSION:-0}.0.0.0-local}" > /usr/share/thecore/workspace-tool/VERSION \
+    && ln -sf /usr/share/thecore/workspace-tool/bin/thecore-workspace /usr/bin/thecore-workspace
+
 USER vscode
 
 # The app folder is looked up on every shell (thecore-app-dir.sh): /workspaces/app

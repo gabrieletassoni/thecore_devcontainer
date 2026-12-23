@@ -72,6 +72,10 @@ thecore_devcontainer/
 │   ├── owned/              # created once: WORKSPACE.md, WORKSPACE.compose.yml, WORKSPACE.packages, GLOSSARY.md, docs/adr/, layout folders
 │   ├── rails/database.yml  # not rendered: the standard database.yml of host apps and ATOM dummies (names from the folder)
 │   └── gitignore.block     # the managed block of the Workspace's .gitignore
+├── workspace-tool/         # thecore-workspace, the Workspace tool: Ruby, standard library only (dev image: /usr/share/thecore/workspace-tool/, /usr/bin/thecore-workspace; spec #76)
+│   ├── bin/thecore-workspace
+│   ├── lib/thecore_workspace/commands/  # one file per command; its `describe` is the command source of help and CLAUDE.md's command section
+│   └── .rubocop.yml        # rubocop for the tool (test/workspace-tool.sh runs it)
 ├── workspace-guide/        # The Workspace guide's source (dev image: /usr/share/thecore/workspace-guide/), rendered into a Workspace's docs/guide/ (replaced whole)
 │   └── rules/              # the rule pages, one per rule; the generated CLAUDE.md imports every one (#85)
 ├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host, 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
