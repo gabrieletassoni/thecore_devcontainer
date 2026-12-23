@@ -6,6 +6,11 @@ FROM gabrieletassoni/thecore-common:${THECORE_VERSION}
 # here may depend on them (#79). The Docker engine is not installed: a devcontainer talks to the
 # host daemon (docker-outside-of-docker in a Workspace), a CI job to its runner's.
 
+# psql for thecore-workspace-db.sh (the Workspace's Postgres, spec #75).
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update && apt-get -y install --no-install-recommends postgresql-client \
+    && apt-get clean -y && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives
+
 # Global gems: rake, the pinned Rails, foreman and rufo.
 #
 # Rails gets a minimum 8.1 patch (`~> 8.1.4` and `>= 8.1.4.1`: the 8.1.4.1
@@ -40,7 +45,7 @@ COPY scripts/thecore-host-user.sh /usr/bin/
 # The Workspace template and its renderer (spec #75, test/workspace.sh), with
 # the canonical host-side scripts every Workspace devcontainer runs, and the
 # Workspace guide the renderer copies into docs/guide/ (#85).
-COPY scripts/thecore-workspace-render.sh /usr/bin/
+COPY scripts/thecore-workspace-render.sh scripts/thecore-workspace-db.sh /usr/bin/
 COPY workspace-template/ /usr/share/thecore/workspace-template/
 COPY workspace-guide/ /usr/share/thecore/workspace-guide/
 COPY .devcontainer/host-identity.sh .devcontainer/heal-stale-containers.sh /usr/share/thecore/workspace-template/generated/.devcontainer/

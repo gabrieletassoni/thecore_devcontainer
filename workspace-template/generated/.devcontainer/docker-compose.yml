@@ -26,4 +26,32 @@ services:
       - { type: bind, source: "${HOME}/.config/glab-cli", target: "${HOME}/.config/glab-cli" }
       - { type: bind, source: "${HOME}/.ssh", target: "${HOME}/.ssh", read_only: true }
       - { type: bind, source: "${HOME}/.docker/config.json", target: "${HOME}/.docker/config.json" }
+    # The Workspace's Postgres: libpq (psql, the pg gem) reads these, and the
+    # standard database.yml names the databases. No DATABASE_URL: it would
+    # override every app's names (spec #75).
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+    depends_on:
+      db:
+        condition: service_healthy
     command: sleep infinity
+
+  # One Postgres for the whole Workspace, on the ATOM CI line's image
+  # (bin/check-ci-versions). Trust auth is safe because no port is published:
+  # only the Workspace's compose network reaches it.
+  db:
+    image: postgres:15-bookworm
+    command: ["postgres", "-c", "max_locks_per_transaction=1024", "-c", "max_connections=300"]
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db-data:

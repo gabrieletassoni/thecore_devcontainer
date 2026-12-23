@@ -53,6 +53,18 @@ services:
     build:
       context: ..
 YAML
+  # The Workspace template's compose, with the renderer's placeholders (spec #75).
+  mkdir -p "$dir/workspace-template/generated/.devcontainer"
+  cat > "$dir/workspace-template/generated/.devcontainer/docker-compose.yml" <<'YAML'
+name: {{WORKSPACE_NAME}}
+services:
+  app:
+    build:
+      args:
+        DEV_IMAGE: ${THECORE_DEV_IMAGE:-gabrieletassoni/vscode-devcontainers-thecore:{{THECORE_MAJOR}}}
+  db:
+    image: postgres:15-bookworm
+YAML
   printf 'ARG X\nFROM ruby:3.3.14-bookworm\n' > "$dir/Dockerfile.common"
   printf '# the slim base\nFROM ruby:3.3.14-slim-bookworm\n' > "$dir/Dockerfile.runtime"
   # The nightly Trivy gate: the action installs the Trivy release given as `version`.
@@ -111,6 +123,23 @@ echo "ATOM_CI_VERSIONS_FILE, the variable scripts/image-sbom.sh reads, works lik
 RC=0
 OUT=$(ATOM_CI_VERSIONS_FILE="$WORK/versions.yml" bin/check-ci-versions --root "$tree" 2>&1) || RC=$?
 expect_drift "the line's versions come from ATOM_CI_VERSIONS_FILE when set" "$WORK/versions.yml" "postgres:16-bookworm"
+
+echo "Workspace template's Postgres"
+tree=$(make_tree template-drift)
+sed -i 's/postgres:15-bookworm/postgres:16-bookworm/' "$tree/workspace-template/generated/.devcontainer/docker-compose.yml"
+run_check "$tree"
+expect_drift "a different postgres image in the Workspace template fails naming file, service and both versions" \
+  "workspace-template/generated/.devcontainer/docker-compose.yml" "db" "postgres:16-bookworm" "postgres:15-bookworm"
+tree=$(make_tree template-variable)
+sed -i 's/image: postgres:15-bookworm/image: ${PG_IMAGE:-postgres:16}/' "$tree/workspace-template/generated/.devcontainer/docker-compose.yml"
+run_check "$tree"
+expect_drift "a Workspace template db image from a variable fails (it would escape the check)" \
+  "workspace-template/generated/.devcontainer/docker-compose.yml" "ATOM_CI_POSTGRES_IMAGE"
+tree=$(make_tree template-no-db)
+sed -i '/^  db:/,$d' "$tree/workspace-template/generated/.devcontainer/docker-compose.yml"
+run_check "$tree"
+expect_drift "a Workspace template without db fails" \
+  "workspace-template/generated/.devcontainer/docker-compose.yml" "service db"
 
 echo "Ruby drift"
 tree=$(make_tree ruby-drift)
