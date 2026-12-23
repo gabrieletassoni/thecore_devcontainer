@@ -14,6 +14,8 @@ module ThecoreWorkspace
       return out if status.success?
 
       raise Error, "#{cmd.first} failed (exit #{status.exitstatus}): #{(err + out).strip}"
+    rescue Errno::ENOENT
+      raise Error, "#{cmd.first} not found on PATH"
     end
 
     # Runs cmd with the terminal's stdin, stdout and stderr; returns its exit code.
