@@ -70,9 +70,10 @@ module ThecoreWorkspace
       lines
     end
 
-    # Plain text as Markdown prose: a `<name>` placeholder must not read as an HTML tag.
+    # Plain text as Markdown prose: a `<name>` placeholder must not read as an HTML tag,
+    # nor a backslash as an escape.
     def prose(text)
-      text.gsub("<", "\\<")
+      text.gsub(/[\\<]/) { |char| "\\#{char}" }
     end
 
     def by_group(commands)
