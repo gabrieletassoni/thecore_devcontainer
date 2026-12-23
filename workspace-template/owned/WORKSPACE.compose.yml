@@ -1,0 +1,9 @@
+# This Workspace's additions to the devcontainer's compose stack: capabilities,
+# devices, environment, mounts or extra services. Created once, never
+# overwritten. Relative paths resolve from .devcontainer/, the compose project
+# folder. Example:
+#   services:
+#     app:
+#       environment:
+#         SOME_VARIABLE: value
+services: {}

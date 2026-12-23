@@ -23,7 +23,8 @@ This repository builds and publishes the three Docker images (`gabrieletassoni/t
 - `Dockerfile.common` / `Dockerfile.dev` / `Dockerfile.deploy` — the three images (dev and deploy build on top of common)
 - `docker/` — production compose files, entrypoints, `puma-workers.sh`, `installation-secrets.sh`, `memory-budget.sh` (copied into images at `/etc/thecore/docker/`)
 - `scripts/` — utility scripts copied into images at `/usr/bin/` (`docker-deploy.sh`, `gem-compile.sh`, …)
-- `.devcontainer/` — this repo's own devcontainer, incl. the canonical `heal-stale-containers.sh` and `docker-socket-gid.sh`
+- `.devcontainer/` — this repo's own devcontainer, incl. the canonical `heal-stale-containers.sh`, `docker-socket-gid.sh` and `host-identity.sh`
+- `workspace-template/` — the single source of every Workspace's devcontainer, `CLAUDE.md` and layout; `scripts/thecore-workspace-render.sh` renders it (both shipped in the dev image)
 - `submodules/thecore_code_extension/` — VS Code extension (branch `release/3`)
 - `test/` — standalone bash suites; `docs/adr/` — decisions; `docs/research/` — research notes behind them (`puma-sizing.md`; `workspace-alternative-gemfile.md`: how `thecore-workspace link` overlays local ATOMs without touching the real Gemfile, #86); `version` — the major version
 
@@ -34,7 +35,7 @@ This repository builds and publishes the three Docker images (`gabrieletassoni/t
 | The three images, full annotated file tree | `docs/agents/repository-structure.md` |
 | Versioning, building images, new major version, CI/CD, build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
 | Production compose stack, runtime env vars, `SECRET_KEY_BASE`/`ADMIN_PASSWORD`, `docker-deploy.sh` | `docs/agents/production-and-deploy.md` |
-| Dev image shell setup, motd, healing containers left on a deleted network | `docs/agents/devcontainer.md` |
+| Dev image shell setup, host identity (rename to the host user, host-side capture), the Workspace template and its renderer, motd, healing containers left on a deleted network | `docs/agents/devcontainer.md` |
 | Running the test suites, what each covers | `docs/agents/testing.md` |
 | CodeQL, secret scanning, Dependabot, Trivy | `docs/agents/security-scanning.md` |
 | Tickets (GitHub Issues), triage labels, glossary/ADR layout | `docs/agents/issue-tracker.md`, `triage-labels.md`, `domain.md` |
@@ -52,7 +53,7 @@ Keep `CLAUDE.md`, or the `docs/agents/` file it points to, accurate whenever the
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh`, `debian-copyright-kept.sh` and `image-stale-gems.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
+Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh`, `debian-copyright-kept.sh`, `image-stale-gems.sh`, `host-identity.sh` (its image part) and `workspace.sh` (also the devcontainer CLI, via `npx`) need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
 
 ### Rules that always apply
 
@@ -64,7 +65,9 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 - `docker/Dockerfile` runs `bundle clean` right after `bundle install`: the apps' CI cache brings gem versions the lock no longer selects, and scanners report them. Never `--force` (without a bundle path it would remove the image's own gems). An app with its own `Dockerfile` must do the same (#65, `test/image-stale-gems.sh`).
 - After the push, `docker-build.sh` writes the image SBOM (`sbom/image-<repo>-<version>.cdx.json` + `.sha256`, Trivy CycloneDX 1.7 of the pushed tag) and the Trivy scan of its digest (`security-reports/trivy-image-<repo>.json`) with the Trivy pinned by digest in the ATOM CI line's `ci/versions.yml`, never a second pin: no SBOM fails the build, the scan never does (`scripts/image-sbom.sh`; #26, `test/image-sbom.sh`).
 - `ulimits: nofile` must live in the compose file, never a `Dockerfile` `RUN ulimit` (ADR 0001).
-- `.devcontainer/heal-stale-containers.sh` is the canonical copy: change it here, run `test/heal-stale-containers.sh`, then copy it everywhere (ADR 0005). Same for `.devcontainer/docker-socket-gid.sh` with `test/docker-socket-gid.sh` (ADR 0006).
+- `.devcontainer/heal-stale-containers.sh` is the canonical copy: change it here, run `test/heal-stale-containers.sh`, then copy it everywhere (ADR 0005). Same for `.devcontainer/docker-socket-gid.sh` with `test/docker-socket-gid.sh` (ADR 0006), and `.devcontainer/host-identity.sh` with `test/host-identity.sh` (#74).
+- Every Workspace's devcontainer, `CLAUDE.md` and layout come from `workspace-template/`, rendered by `scripts/thecore-workspace-render.sh`: `generated/` is always rewritten, `owned/` created once and never overwritten. Change the template, never a rendered Workspace, and run `test/workspace.sh` (spec #75). Neither the extension's `templates/setupDevContainer/` nor thecore's `samples/devcontainer/` is the source any more (they are removed in later tickets).
+- The dev image's `.bashrc` never runs `chown` and never names `vscode`: identity comes from the rename at build time (`scripts/thecore-host-user.sh`), never from fixing ownership at start (#74, `test/host-identity.sh`).
 - Never use a `dependabot.yml` version-update config; pin Trivy's actions by commit SHA; never bypass secret push protection — remove and rotate the secret.
 - The `worker` runs Solid Queue (`bin/jobs`), never Sidekiq; its healthcheck reads this container's heartbeats in `solid_queue_processes` with the `pg` gem only (ADR 0008, `test/worker-jobs.sh`).
 - Puma's workers come from the container's own limits, worked out by `docker/puma-workers.sh` at every start: never `WEB_CONCURRENCY` in a compose `environment:`, no limits means one process (ADR 0011, `test/puma-workers.sh`, `test/deploy-limits.sh`).
