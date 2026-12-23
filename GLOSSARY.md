@@ -187,6 +187,7 @@ Builds and pushes a Ruby gem:
 - Creates user `vscode` with passwordless sudo and docker group membership; the published image runs as `vscode` (CI jobs)
 - Ships `/usr/bin/thecore-host-user.sh`, which a Workspace's derived image runs to rename `vscode` to the host user (name, uid, gid, HOME; `docs/agents/devcontainer.md`)
 - Ships the **Workspace template** at `/usr/share/thecore/workspace-template/` and its renderer `/usr/bin/thecore-workspace-render.sh <target> <name> <major>`, which writes a Workspace's generated files (always rewritten) and its Workspace-owned files (created once; `docs/agents/devcontainer.md`, "Workspace template"), and the **Workspace guide** source at `/usr/share/thecore/workspace-guide/`, rendered into `docs/guide/`; its rule pages are imported by the generated `CLAUDE.md`
+- Ships **`thecore-workspace`** (`/usr/bin/thecore-workspace` → `/usr/share/thecore/workspace-tool/`), the Workspace tool, with the image's version in `/usr/share/thecore/workspace-tool/VERSION` (build arg `THECORE_IMAGE_VERSION`, which `bin/build-image` sets to the published tag's version; a local build writes `<major>.0.0.0-local`); `docs/agents/devcontainer.md`, "thecore-workspace"
 - Configures `~/.bashrc` for whatever user it ends up as (no `chown`, no literal `vscode`):
   - `THECORE_APP_DIR`, the mounted app's folder (`thecore-app-dir.sh`: `/workspaces/app` or `/workspaces/project/backend`)
   - `APPBIN=$THECORE_APP_DIR/bin`
