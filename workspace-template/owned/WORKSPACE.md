@@ -8,7 +8,7 @@ Where this Workspace's tickets live and how to reach them.
 
 ## Forge
 
-The forge that hosts this Workspace's repos, and the account or group they live under.
+The forge that hosts this Workspace's repos, and the account or group they live under. `thecore-workspace` creates new repos under the one named by a line of its own here, `URL: https://<forge host>/<account or group>` (github.com is GitHub, any other host GitLab).
 
 ## Gem servers
 
