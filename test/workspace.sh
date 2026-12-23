@@ -339,9 +339,9 @@ has_db() { grep -qw -- "$1" <<< " $(dbs) "; }
 # terminals (#88: add-app/add-atom write the path there, #89 the linked Gemfile).
 mkdir -p "$WS/apps/crm/.bundle" && printf 'BUNDLE_JOBS: "7"\n' > "$WS/apps/crm/.bundle/config"
 check "Bundler reads an app's own .bundle/config in a script" \
-  bash -c 'grep -q "\"7\"" <<< "$0"' "$(inside 'cd apps/crm && bundle config get jobs')"
+  bash -c 'grep -q "local app (.*apps/crm/.bundle/config): 7$" <<< "$0"' "$(inside 'cd apps/crm && bundle config get jobs')"
 check "and in an interactive terminal (after the dev image's .bashrc)" \
-  bash -c 'grep -q "\"7\"" <<< "$0"' "$(inside 'cd apps/crm && bash -ic "bundle config get jobs" 2> /dev/null')"
+  bash -c 'grep -q "local app (.*apps/crm/.bundle/config): 7$" <<< "$0"' "$(inside 'cd apps/crm && bash -ic "bundle config get jobs" 2> /dev/null')"
 rm -rf "$WS/apps/crm/.bundle"
 # the gems: rails from the dev image, pg from rubygems.org; installed in the
 # image's GEM_HOME, not the dev image user's bundle path
