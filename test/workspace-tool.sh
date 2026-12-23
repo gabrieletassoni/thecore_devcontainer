@@ -215,7 +215,16 @@ if [ ! -S "$SOCK" ]; then
 else
   UP_REPO=thecore-test/workspace-tool-update-$$
   UP_OLD=$IMAGE_VERSION; UP_NEXT=3.2099.12.30; UP_LATEST=3.2099.12.31
-  "${DOCKER[@]}" tag "$DEV" "$UP_REPO:$UP_OLD"; TAGS+=("$UP_REPO:$UP_OLD")
+  UP_DEV=$DEV
+  # A dev image built on a published thecore-common older than #79 has no Docker
+  # CLI: the section adds the official one (test only; the real image has it).
+  if ! "${DOCKER[@]}" run --rm "$DEV" bash -c 'command -v docker' > /dev/null 2>&1; then
+    UP_DEV=$UP_REPO:with-cli; TAGS+=("$UP_DEV")
+    mkdir -p "$WORK/cli-ctx"
+    printf 'ARG BASE\nFROM docker:27-cli AS cli\nFROM ${BASE}\nCOPY --from=cli /usr/local/bin/docker /usr/local/bin/docker\n' > "$WORK/cli-ctx/Dockerfile"
+    "${DOCKER[@]}" build -q --build-arg BASE="$DEV" -t "$UP_DEV" "$WORK/cli-ctx" > /dev/null
+  fi
+  "${DOCKER[@]}" tag "$UP_DEV" "$UP_REPO:$UP_OLD"; TAGS+=("$UP_REPO:$UP_OLD")
   mkdir -p "$WORK/next-ctx"
   cat > "$WORK/next-ctx/Dockerfile" <<'DOCKERFILE'
 ARG BASE
@@ -226,7 +235,7 @@ RUN printf '// next version marker\n' >> /usr/share/thecore/workspace-template/g
     && rm /usr/share/thecore/workspace-guide/rules/secrets.md \
     && echo 3.2099.12.30 > /usr/share/thecore/workspace-tool/VERSION
 DOCKERFILE
-  if ! "${DOCKER[@]}" build -q --build-arg BASE="$DEV" -t "$UP_REPO:$UP_NEXT" "$WORK/next-ctx" > "$WORK/next-build.log" 2>&1; then
+  if ! "${DOCKER[@]}" build -q --build-arg BASE="$UP_DEV" -t "$UP_REPO:$UP_NEXT" "$WORK/next-ctx" > "$WORK/next-build.log" 2>&1; then
     fail "the next-version image builds: $(tail -5 "$WORK/next-build.log")"
   fi
   TAGS+=("$UP_REPO:$UP_NEXT")
@@ -241,6 +250,7 @@ JSON
   TW_OPTS=(-v "$SOCK:$SOCK" --group-add "$(stat -c %g "$SOCK")"
     -e THECORE_WORKSPACE_DEV_IMAGE="$UP_REPO" -e THECORE_WORKSPACE_TAGS_URL="$WORK/tags.json")
 
+  DEV_SAVED=$DEV; DEV=$UP_DEV
   tw new ws-up > /dev/null 2>&1
   UWS=$WORK/ws-up; UG=(git -C "$UWS")
   printf 'HOST_USER=me\n' > "$UWS/.devcontainer/.env"
@@ -289,7 +299,7 @@ JSON
 
   # hand edits: refused, naming the file, nothing written
   printf '// my edit\n' >> "$UWS/.devcontainer/devcontainer.json"
-  rm "$UWS/docs/guide/rules/next-version-rule.md"
+  rm -f "$UWS/docs/guide/rules/next-version-rule.md"
   before=$(cd "$UWS" && "${UG[@]}" status --porcelain && cat .devcontainer/Dockerfile .thecore-workspace-stamp.json)
   rc=0; out=$(tw_in "$UWS" update --to "$UP_NEXT" 2>&1) || rc=$?
   check "after a hand edit update refuses (rc $rc)" [ "$rc" -eq 1 ]
@@ -298,7 +308,7 @@ JSON
   check "and changes nothing" [ "$(cd "$UWS" && "${UG[@]}" status --porcelain && cat .devcontainer/Dockerfile .thecore-workspace-stamp.json)" = "$before" ]
   rc=0; tw_in "$UWS" update --force > /dev/null 2>&1 || rc=$?
   check "there is no force flag (usage error, rc $rc)" [ "$rc" -eq 2 ]
-  "${UG[@]}" checkout -q -- .devcontainer/devcontainer.json docs/guide/rules/next-version-rule.md
+  "${UG[@]}" checkout -q -- .devcontainer docs/guide 2> /dev/null || true
 
   rc=0; out=$(tw_in "$UWS" update --to 4.2100.1.1 2>&1) || rc=$?
   check "a version of another major is refused (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -qi major <<< "$1"' "$rc" "$out"
@@ -306,7 +316,7 @@ JSON
   check "a malformed version is a usage error (rc $rc)" [ "$rc" -eq 2 ]
   rc=0; out=$(tw_in "$WORK" update 2>&1) || rc=$?
   check "outside a Workspace update fails saying so (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -qi stamp <<< "$1"' "$rc" "$out"
-  TW_OPTS=()
+  TW_OPTS=(); DEV=$DEV_SAVED
 fi
 
 finish
