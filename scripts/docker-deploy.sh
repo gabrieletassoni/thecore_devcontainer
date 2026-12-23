@@ -91,6 +91,7 @@ do
             /etc/thecore/docker/docker-compose.yml \
             /etc/thecore/docker/docker-compose.net.yml \
             /etc/thecore/docker/installation-secrets.sh \
+            /etc/thecore/docker/memory-budget.sh \
             "$PROVIDER" \
             "${DOCKER_HOST_DOMAIN}:$TARGET_DIR"
         for CUSTOMER in "$PROVIDER"/*.env
@@ -109,6 +110,8 @@ do
                 cd $TARGET_DIR
                 SECRETS_FILE=\$(bash installation-secrets.sh $CUSTOMER) || exit 3
                 set -a; . \"\$SECRETS_FILE\"; set +a
+                # Warns when the memory limits on the host no longer fit (ADR 0011), never stops.
+                bash memory-budget.sh $CUSTOMER || true
                 docker compose -f docker-compose.yml -f docker-compose.net.yml --env-file $CUSTOMER up -d --remove-orphans --no-build || exit 2
                 # Dangling images only: never containers. On a shared host another installation's
                 # overlapping deploy has Created containers waiting on its backend (issue #34).

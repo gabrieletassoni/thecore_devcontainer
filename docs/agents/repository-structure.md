@@ -34,6 +34,8 @@ thecore_devcontainer/
 │   ├── docker-compose.build.yml
 │   ├── installation-secrets.sh  # Keeps SECRET_KEY_BASE in the host's secrets.env (ADR 0004), run by docker-deploy.sh
 │   ├── entrypoint.sh       # Rails startup: db:create, migrate, [seed]*, [assets]*, server
+│   ├── puma-workers.sh     # Puma workers and pool from the container's limits (ADR 0011), sourced by entrypoint.sh
+│   ├── memory-budget.sh    # Warns when the limits exceed the host's memory, run by docker-deploy.sh
 │   ├── entrypoint-jobs.sh  # Worker startup: exec bundle exec bin/jobs (Solid Queue)
 │   ├── entrypoint-sidekiq.sh  # Old name, execs entrypoint-jobs.sh (hand-written installer composes)
 │   └── healthcheck-jobs.{sh,rb}  # Worker healthcheck on this container's Solid Queue heartbeats (ADR 0008)

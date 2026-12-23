@@ -9,6 +9,9 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 ```bash
 bash test/build-image.sh            # bin/build-image tagging, build-arg, push, hooks (docker mocked)
 bash test/deploy-env-passthrough.sh # customer .env reaches backend/worker (needs the docker compose CLI)
+bash test/deploy-limits.sh         # optional mem_limit/cpus, backend and worker pools, WEB_CONCURRENCY from the env file (needs the docker compose CLI; COMPOSE=<binary> tries another version) (#61)
+bash test/memory-budget.sh         # the host's memory check before compose up: fits, full, containers without a limit, failures never stop the deploy (docker mocked) (#62)
+bash test/puma-workers.sh          # Puma workers and pool worked out by the entrypoint, on faked cgroup files (#60)
 bash test/deploy-image-prune.sh    # docker-deploy.sh prunes only dangling images after each compose up, never containers of a concurrent deploy (#34)
 bash test/installation-secrets.sh   # host secrets.env: adopt, rotate, expire (docker mocked)
 bash test/labs-admin-credentials.sh # Labs admin password in GitLab variables, docker-deploy.sh calls it on TARGETENV=dev only (curl and ssh mocked)

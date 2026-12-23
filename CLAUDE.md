@@ -21,7 +21,7 @@ This repository builds and publishes the three Docker images (`gabrieletassoni/t
 
 - `bin/` — build orchestration: `bin/build` runs all three builds; `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` owns tagging, `DOCKERUSER` and push
 - `Dockerfile.common` / `Dockerfile.dev` / `Dockerfile.deploy` — the three images (dev and deploy build on top of common)
-- `docker/` — production compose files, entrypoints, `installation-secrets.sh` (copied into images at `/etc/thecore/docker/`)
+- `docker/` — production compose files, entrypoints, `puma-workers.sh`, `installation-secrets.sh`, `memory-budget.sh` (copied into images at `/etc/thecore/docker/`)
 - `scripts/` — utility scripts copied into images at `/usr/bin/` (`docker-deploy.sh`, `gem-compile.sh`, …)
 - `.devcontainer/` — this repo's own devcontainer, incl. the canonical `heal-stale-containers.sh` and `docker-socket-gid.sh`
 - `submodules/thecore_code_extension/` — VS Code extension (branch `release/3`)
@@ -66,6 +66,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 - `.devcontainer/heal-stale-containers.sh` is the canonical copy: change it here, run `test/heal-stale-containers.sh`, then copy it everywhere (ADR 0005). Same for `.devcontainer/docker-socket-gid.sh` with `test/docker-socket-gid.sh` (ADR 0006).
 - Never use a `dependabot.yml` version-update config; pin Trivy's actions by commit SHA; never bypass secret push protection — remove and rotate the secret.
 - The `worker` runs Solid Queue (`bin/jobs`), never Sidekiq; its healthcheck reads this container's heartbeats in `solid_queue_processes` with the `pg` gem only (ADR 0008, `test/worker-jobs.sh`).
+- Puma's workers come from the container's own limits, worked out by `docker/puma-workers.sh` at every start: never `WEB_CONCURRENCY` in a compose `environment:`, no limits means one process (ADR 0011, `test/puma-workers.sh`, `test/deploy-limits.sh`).
 - The deploy stack has no `cache` and no `REDIS_URL`: PostgreSQL is its only state service (Solid Queue and Solid Cable live in the app's database; ADR 0009, `test/state-services.sh`).
 - `docker-deploy.sh` cleans up with `docker image prune -f` only, never a prune or removal of containers: a shared Docker host (Labs) has other installations' deploys in flight (#34, `test/deploy-image-prune.sh`).
 - All entrypoint steps (seed, asset clobber, asset precompile) run unconditionally on every start — seed tasks must be idempotent.

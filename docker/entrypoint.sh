@@ -24,6 +24,10 @@ bundle exec ./bin/rails assets:clobber
 echo -e "\e[32mPrecompiling assets...\e[0m"
 bundle exec ./bin/rails assets:precompile
 
+# Workers and connection pool, from this container's own limits (ADR 0011).
+# shellcheck source=docker/puma-workers.sh
+. "$(dirname "$0")/puma-workers.sh"
+
 echo -e "\e[32mStarting Rails server...\e[0m"
 rm -f tmp/pids/server.pid
 exec bundle exec ./bin/rails s -p 3000 -b '0.0.0.0'

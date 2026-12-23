@@ -47,6 +47,9 @@ thecore_devcontainer/
 │   ├── docker-compose.net.yml # Adds nginx-proxy + Let's Encrypt
 │   ├── docker-compose.build.yml
 │   ├── entrypoint.sh          # Rails startup: db:create, migrate, [seed if SEED_ON_START=true], [assets unless compiled], server
+│   ├── puma-workers.sh        # Puma workers and pool from the container's limits, sourced by entrypoint.sh (ADR 0011)
+│   ├── installation-secrets.sh  # SECRET_KEY_BASE in the host's secrets.env, run by docker-deploy.sh (ADR 0004)
+│   ├── memory-budget.sh       # Warns when the limits exceed the host's memory, run by docker-deploy.sh (ADR 0011)
 │   ├── entrypoint-jobs.sh     # Worker startup: exec bundle exec bin/jobs (Solid Queue)
 │   ├── entrypoint-sidekiq.sh  # Old name, execs entrypoint-jobs.sh (hand-written installer composes)
 │   └── healthcheck-jobs.{sh,rb}  # Worker healthcheck on this container's Solid Queue heartbeats (ADR 0008)
@@ -141,7 +144,7 @@ Multi-customer, multi-provider deployment via SSH:
 - Each provider directory contains a `docker_host` file (production) or `docker_${TARGETENV}_host` (staging, etc.).
 - Each `*.env` file in a provider dir = one customer deployment.
 - Optionally reads `vendor/deploytargets/PROVIDER/image` to build a custom `IMAGE_TAG_BACKEND`.
-- Connects via SSH, rsyncs `docker-compose.yml` + `docker-compose.net.yml` + `installation-secrets.sh`, exports the host's `secrets.env` (ADR 0004), runs `docker compose up -d`.
+- Connects via SSH, rsyncs `docker-compose.yml` + `docker-compose.net.yml` + `installation-secrets.sh` + `memory-budget.sh`, exports the host's `secrets.env` (ADR 0004), warns if the memory limits exceed the host's memory (ADR 0011), runs `docker compose up -d`.
 - Set `$TARGETENV` to target non-production environments.
 - Set `DRY_RUN=1` to print all SSH and rsync commands without executing them (useful for verifying deploy logic in CI preview or locally).
 
@@ -180,7 +183,7 @@ Builds and pushes a Ruby gem:
 
 ### `Dockerfile.deploy` (Production)
 - From `gabrieletassoni/thecore-common:${THECORE_VERSION}`
-- Copies `docker/entrypoint*.sh` → `/bin/thecore_container/`
+- Copies `docker/entrypoint*.sh`, `puma-workers.sh` and the worker healthcheck → `/bin/thecore_container/`
 - `WORKDIR /app`
 - Installs `bundler`, configures bundle path to `/app/vendor/bundle`, excludes `development` and `test` groups
 
@@ -193,7 +196,7 @@ Three services; PostgreSQL is the only state service (no Redis since stage 2 of 
 | Service | Image | Role |
 |---|---|---|
 | `db` | `postgres:15` | PostgreSQL, data at `/root/persistence/$COMPOSE_PROJECT_NAME/db` |
-| `backend` | `$IMAGE_TAG_BACKEND` | Rails app (entrypoint: migrate, seed, assets, `rails s`) |
+| `backend` | `$IMAGE_TAG_BACKEND` | Rails app (entrypoint: migrate, seed, assets, Puma's size, `rails s`) |
 | `worker` | `$IMAGE_TAG_BACKEND` | Solid Queue `bin/jobs` (waits for backend health before starting); healthy while its heartbeats are fresh (ADR 0008) |
 
 `docker-compose.net.yml` adds nginx-proxy + Let's Encrypt for TLS termination.

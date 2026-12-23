@@ -17,7 +17,7 @@ def unhealthy(reason)
   exit 1
 end
 
-# DATABASE_URL carries Rails-only parameters (?pool=30) that libpq refuses: keep only libpq's own.
+# DATABASE_URL carries Rails-only parameters (?pool=6) that libpq refuses: keep only libpq's own.
 def libpq_url(database_url)
   uri = URI.parse(database_url)
   if uri.query
