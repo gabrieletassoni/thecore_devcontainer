@@ -1,0 +1,188 @@
+#!/bin/bash
+# Test suite for the four images and the two-stage app build (#78, spec #74 "Seam 2, images")
+# Usage: bash test/images.sh
+# Needs a docker daemon (plain or via sudo -n), Docker Hub (ruby base images) and rubygems.org.
+# Builds thecore-runtime, thecore-common, the dev image and the deploy image locally, then the
+# fixture app test/fixtures/two-stage-app through the shipped docker/Dockerfile; ~10 minutes cold.
+#
+# The images are tagged gabrieletassoni/<image>:images-test-<pid> (the Dockerfiles' FROM lines
+# name gabrieletassoni/...:${THECORE_VERSION}), never pushed, and removed at the end.
+# KEEP_IMAGES=1 keeps them for a look afterwards.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO=$(pwd)
+
+# The runtime image may not grow past this size. Raise it only deliberately, saying why in the
+# commit: every production app image and every customer installation carries it. Measured at 538 MB
+# when the budget was set (#78).
+RUNTIME_BUDGET_MB=570
+
+PASS=0; FAIL=0
+ok() { echo "  ok: $1"; PASS=$((PASS + 1)); }
+fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
+
+if docker info > /dev/null 2>&1; then DOCKER=(docker)
+elif sudo -n docker info > /dev/null 2>&1; then DOCKER=(sudo -n docker)
+else echo "ERROR: no docker daemon" >&2; exit 1; fi
+
+V="images-test-$$"
+RUNTIME=gabrieletassoni/thecore-runtime:$V
+COMMON=gabrieletassoni/thecore-common:$V
+DEV=gabrieletassoni/vscode-devcontainers-thecore:$V
+DEPLOY=gabrieletassoni/thecore:$V
+APP=thecore-test/two-stage-app:$$
+APP_CONTAINER=thecore-test-two-stage-app-$$
+
+WORK=$(mktemp -d)
+cleanup() {
+  "${DOCKER[@]}" rm -f "$APP_CONTAINER" > /dev/null 2>&1 || true
+  if [ -z "${KEEP_IMAGES:-}" ]; then
+    "${DOCKER[@]}" rmi -f "$APP" "$DEPLOY" "$DEV" "$COMMON" "$RUNTIME" > /dev/null 2>&1 || true
+  fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+# scripts/image-forbidden-paths.sh calls plain `docker`.
+DOCKER_BIN=$(command -v docker)
+mkdir -p "$WORK/bin"; printf '#!/bin/bash\nexec %s %s "$@"\n' "${DOCKER[*]:0:${#DOCKER[@]}-1}" "$DOCKER_BIN" > "$WORK/bin/docker"
+chmod +x "$WORK/bin/docker"
+
+# The build context: the repository's files as git sees them (tracked and new, not ignored), plus
+# the dev image's build/ inputs, which the pre-build hook makes from the submodule: a stand-in here.
+CTX=$WORK/ctx; mkdir -p "$CTX"
+git ls-files -co --exclude-standard -z | tar --null -T - -cf - | tar -xf - -C "$CTX"
+mkdir -p "$CTX/build"; : > "$CTX/build/thecore.vsix"; echo 0.0.0 > "$CTX/build/thecore-version.txt"
+
+build() { # build NAME DOCKERFILE TAG
+  local rc=0
+  "${DOCKER[@]}" build -f "$CTX/$2" --build-arg THECORE_VERSION="$V" -t "$3" "$CTX" > "$WORK/$1.log" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then ok "$1 builds"; else fail "$1 build failed ($rc): $(tail -20 "$WORK/$1.log")"; fi
+  return "$rc"
+}
+
+# Runs a shell command in an image, as root, without its entrypoint.
+in_image() { "${DOCKER[@]}" run --rm --user root --entrypoint bash "$1" -c "$2" 2>&1; }
+
+echo "=== builds: runtime, common, dev, deploy ==="
+built=1
+build thecore-runtime Dockerfile.runtime "$RUNTIME" || built=0
+build thecore-common Dockerfile.common "$COMMON" || built=0
+build dev Dockerfile.dev "$DEV" || built=0
+build deploy Dockerfile.deploy "$DEPLOY" || built=0
+if [ "$built" -eq 0 ]; then echo; echo "Results: $PASS passed, $FAIL failed"; exit 1; fi
+
+echo ""; echo "=== both bases on the same Ruby, RubyGems and Bundler ==="
+versions() { in_image "$1" 'echo "ruby $(ruby -e "print RUBY_VERSION") rubygems $(gem -v) bundler $(bundle -v | grep -oE "[0-9.]+$")"'; }
+rv=$(versions "$RUNTIME"); cv=$(versions "$COMMON")
+if [ "$rv" = "$cv" ]; then ok "runtime and common agree: $rv"; else fail "runtime '$rv' vs common '$cv'"; fi
+if [[ "$rv" == *"rubygems 4.0.20 bundler 4.0.20" ]]; then ok "RubyGems and Bundler are 4.0.20"; else fail "RubyGems/Bundler: $rv"; fi
+pin=$(grep -m1 '^FROM ' Dockerfile.common | grep -oE 'ruby:[0-9.]+' | cut -d: -f2)
+if [[ "$rv" == "ruby $pin "* ]]; then ok "the Ruby is the pinned patch $pin"; else fail "Ruby is not $pin: $rv"; fi
+
+echo ""; echo "=== the runtime base carries what a running app needs ==="
+# curl: the deploy compose's default backend healthcheck calls it (docker/docker-compose.yml).
+kept="iputils-ping poppler-utils imagemagick libvips42 smbclient ca-certificates curl locales
+  libpq5 libxml2 libxslt1.1 libyaml-0-2 libffi8 zlib1g libssl3"
+# shellcheck disable=SC2086 # one word per package
+missing=$(in_image "$RUNTIME" "for p in $(echo $kept); do dpkg-query -W -f='\${Status}' \$p 2>/dev/null | grep -q 'install ok installed' || echo \$p; done")
+if [ -z "$missing" ]; then ok "runtime packages installed"; else fail "runtime lacks: $(echo $missing)"; fi
+for cmd in ping pdftoppm convert smbclient; do
+  if in_image "$RUNTIME" "command -v $cmd" > /dev/null; then ok "$cmd runs"; else fail "$cmd missing"; fi
+done
+if in_image "$RUNTIME" 'test -x /usr/bin/thecore-app-dir.sh && test -f /etc/thecore/docker/docker-compose.yml' > /dev/null; then
+  ok "the image scripts are under /usr/bin and /etc/thecore/docker"
+else fail "image scripts missing"; fi
+
+echo ""; echo "=== the runtime base carries nothing else ==="
+for cmd in gcc cc g++ make git ssh sudo docker dockerd containerd nano vim vi; do
+  if out=$(in_image "$RUNTIME" "command -v $cmd"); then fail "$cmd present: $out"; else ok "no $cmd"; fi
+done
+dev_pkgs=$(in_image "$RUNTIME" "dpkg-query -W -f='\${Package}\n' | grep -E -- '-dev(:|$)' || true")
+if [ -z "$dev_pkgs" ]; then ok "no -dev package"; else fail "-dev packages: $(echo $dev_pkgs)"; fi
+drop="locales-all software-properties-common libvips-dev libvips-tools libgirepository1.0-dev geoip-database
+  gridsite-clients freetds-dev libcap-dev libcups2-dev libgcc1 apt-transport-https lsb-release
+  docker-ce docker-ce-cli containerd.io git openssh-client sudo build-essential"
+# shellcheck disable=SC2086 # one word per package
+present=$(in_image "$RUNTIME" "for p in $(echo $drop); do dpkg-query -W -f='\${Status}' \$p 2>/dev/null | grep -q 'install ok installed' && echo \$p; done; true")
+if [ -z "$present" ]; then ok "none of the dropped packages"; else fail "dropped packages present: $(echo $present)"; fi
+
+echo ""; echo "=== locale: en_US.UTF-8 only ==="
+loc=$(in_image "$RUNTIME" 'echo "$LANG $LC_ALL $LANGUAGE"; locale -a')
+if [[ "$loc" == "en_US.UTF-8 en_US.UTF-8 en_US.UTF-8"* ]]; then ok "LANG, LC_ALL, LANGUAGE are en_US.UTF-8"; else fail "locale env: $loc"; fi
+if grep -qx 'en_US.utf8' <<< "$loc"; then ok "en_US.UTF-8 is generated"; else fail "en_US.UTF-8 not generated: $loc"; fi
+others=$(grep -vxE 'en_US\.UTF-8 .*|C|C\.utf8|POSIX|en_US\.utf8' <<< "$loc" || true)
+if [ -z "$others" ]; then ok "no other locale"; else fail "other locales: $(echo $others)"; fi
+warn=$(in_image "$RUNTIME" 'locale > /dev/null' || true)
+if [ -z "$warn" ]; then ok "locale settles without warnings"; else fail "locale warns: $warn"; fi
+
+echo ""; echo "=== OS licences kept in both bases ==="
+for img in "$RUNTIME" "$COMMON"; do
+  if in_image "$img" 'test -s /usr/share/doc/libc6/copyright && test -s /usr/share/doc/imagemagick/copyright' > /dev/null; then
+    ok "${img%%:*}: /usr/share/doc/*/copyright kept"
+  else fail "${img%%:*}: copyright files missing"; fi
+done
+
+echo ""; echo "=== the deploy image: on the runtime base, today's bundle settings ==="
+if in_image "$DEPLOY" 'command -v gcc' > /dev/null; then fail "the deploy image has a compiler"; else ok "the deploy image has no compiler"; fi
+settings=$(in_image "$DEPLOY" 'cd /app && bundle config get path; bundle config get without; bundle config get build.nokogiri')
+for want in '"/app/vendor/bundle"' 'development' 'test' '"--use-system-libraries"'; do
+  if grep -qF -- "$want" <<< "$settings"; then ok "bundle setting $want"; else fail "bundle setting $want missing: $settings"; fi
+done
+if in_image "$DEPLOY" 'test -x /bin/thecore_container/entrypoint.sh && test -x /bin/thecore_container/healthcheck-jobs.sh' > /dev/null; then
+  ok "entrypoints and the worker's healthcheck are in place"
+else fail "entrypoints missing"; fi
+
+echo ""; echo "=== fixture app through the two-stage docker/Dockerfile ==="
+rc=0
+DOCKER_BUILDKIT=1 "${DOCKER[@]}" build -f "$REPO/docker/Dockerfile" --no-cache --network=host -t "$APP" \
+  --build-arg THECORE_BUILDER_IMAGE="$COMMON" --build-arg THECORE_RUNTIME_IMAGE="$DEPLOY" \
+  --secret "id=bundle_env,src=/dev/null" "$REPO/test/fixtures/two-stage-app" > "$WORK/app.log" 2>&1 || rc=$?
+if [ "$rc" -eq 0 ]; then ok "the fixture app builds in two stages"; else fail "app build failed ($rc): $(tail -30 "$WORK/app.log")"; fi
+
+if [ "$rc" -eq 0 ]; then
+  base=$("${DOCKER[@]}" image inspect -f '{{range .RootFS.Layers}}{{println .}}{{end}}' "$DEPLOY")
+  app_layers=$("${DOCKER[@]}" image inspect -f '{{range .RootFS.Layers}}{{println .}}{{end}}' "$APP")
+  if [[ "$app_layers" == "$base"* ]]; then ok "the app image is the deploy image plus the app"; else fail "the app image is not built on the deploy image"; fi
+  if in_image "$APP" 'command -v gcc' > /dev/null; then fail "the app image has a compiler"; else ok "the app image has no compiler"; fi
+
+  # Bundler.require loads every gem of the default group; the controller touches each native library.
+  req=$(in_image "$APP" 'cd /app && RAILS_ENV=production bundle exec ruby -e "
+    require_relative %q(config/environment)
+    puts PG.library_version, Nokogiri::XML(%q(<a>ok</a>)).root.text, Vips.version_string, TinyTds::VERSION
+    puts Gem.loaded_specs.values.select { |s| s.extensions.any? }.map(&:full_name).sort.join(%q( ))"' || true)
+  if grep -qx ok <<< "$req" && grep -qE '(^| )pg-[0-9.]+( |$)' <<< "$req" && grep -qE '(^| )nokogiri-[0-9.]+( |$)' <<< "$req"; then
+    ok "every gem requires on the deploy image, pg and nokogiri built from source"
+  else fail "require failed: $req"; fi
+  if in_image "$APP" 'cd /app && bundle exec ruby -e "require %q(rubocop)"' > /dev/null; then
+    fail "development gems are in the image"
+  else ok "development and test gems are left out"; fi
+
+  "${DOCKER[@]}" run -d --name "$APP_CONTAINER" --network=host -e RAILS_ENV=production -e PORT=0 \
+    --entrypoint bash "$APP" -c 'cd /app && exec bundle exec puma -b tcp://127.0.0.1:39878 config.ru' > /dev/null
+  body=""
+  for _ in $(seq 1 60); do
+    body=$("${DOCKER[@]}" exec "$APP_CONTAINER" ruby -rnet/http -e 'print Net::HTTP.get(URI("http://127.0.0.1:39878/native"))' 2>/dev/null) && break
+    sleep 1
+  done
+  if [[ "$body" == *"nokogiri ok"* && "$body" == *"vips "* && "$body" == *"tiny_tds "* && "$body" == *"pg "* ]]; then
+    ok "the app boots on the deploy image and serves a request using every native gem"
+  else fail "the app does not serve: '$body' $("${DOCKER[@]}" logs "$APP_CONTAINER" 2>&1 | tail -15)"; fi
+  "${DOCKER[@]}" rm -f "$APP_CONTAINER" > /dev/null 2>&1 || true
+
+  rc=0; out=$(PATH="$WORK/bin:$PATH" bash scripts/image-forbidden-paths.sh "$APP" 2>&1) || rc=$?
+  if [ "$rc" -eq 0 ]; then ok "the app image passes the forbidden-paths check"; else fail "forbidden paths: $out"; fi
+fi
+
+echo ""; echo "=== sizes ==="
+size_mb() { "${DOCKER[@]}" image inspect -f '{{.Size}}' "$1" | awk '{ printf "%d", $1 / 1000000 }'; }
+for img in "$RUNTIME" "$COMMON" "$DEV" "$DEPLOY"; do
+  printf '  %-45s %6s MB\n' "${img%%:*}" "$(size_mb "$img")"
+done
+runtime_mb=$(size_mb "$RUNTIME")
+if [ "$runtime_mb" -le "$RUNTIME_BUDGET_MB" ]; then ok "runtime ${runtime_mb} MB within its ${RUNTIME_BUDGET_MB} MB budget"
+else fail "runtime ${runtime_mb} MB exceeds its ${RUNTIME_BUDGET_MB} MB budget"; fi
+
+echo ""
+echo "Results: $PASS passed, $FAIL failed"
+[[ $FAIL -eq 0 ]] || exit 1
