@@ -105,6 +105,44 @@ check "the derived image runs the rename with the host identity" \
   grep -q 'thecore-host-user.sh "${HOST_USER}" "${HOST_UID}" "${HOST_GID}" "${HOST_HOME}"' "$WS/.devcontainer/Dockerfile"
 check "the compose project is named after the Workspace" grep -qx "name: $NAME" "$WS/.devcontainer/docker-compose.yml"
 check "WORKSPACE.compose.yml is in the compose file list" grep -q '"../WORKSPACE.compose.yml"' "$WS/.devcontainer/devcontainer.json"
+check "WORKSPACE.compose.yml is created with an empty services map" grep -qx 'services: {}' "$WS/WORKSPACE.compose.yml"
+
+# the dev tools come from features, each pinned by major and locked (#84)
+DCJ=$WS/.devcontainer/devcontainer.json LOCK=$WS/.devcontainer/devcontainer-lock.json
+nocomments() { sed -E 's|^[[:space:]]*//.*||' "$1"; }
+mapfile -t FEATURES < <(nocomments "$DCJ" | grep -oE '"ghcr\.io/[^"]+"[[:space:]]*:' | grep -oE 'ghcr\.io/[^"]+')
+for f in devcontainers/features/docker-outside-of-docker devcontainers/features/common-utils \
+  devcontainers-extra/features/apt-packages devcontainers/features/node devcontainers/features/github-cli \
+  devcontainers-extra/features/claude-code; do
+  check "feature $f is there, pinned by major" bash -c 'printf "%s\n" "${@:1}" | grep -qxE "ghcr\.io/$0:[0-9]+"' "$f" "${FEATURES[@]}"
+done
+check "a glab feature is there, pinned by major" bash -c 'printf "%s\n" "$@" | grep -qE "/(glab|gitlab-cli):[0-9]+$"' _ "${FEATURES[@]}"
+check "the generated devcontainer-lock.json exists" [ -s "$LOCK" ]
+for f in "${FEATURES[@]}"; do
+  check "feature $f is pinned by major and locked" bash -c '[[ "$0" =~ :[0-9]+$ ]] && grep -qF "\"$0\": {" "$1"' "$f" "$LOCK"
+done
+check "common-utils never touches a user and installs no zsh" \
+  bash -c 'grep -q "\"username\": \"none\"" "$0" && grep -q "\"installZsh\": false" "$0"' "$DCJ"
+APT=$(grep -oE '"packages": *"[^"]*"' "$DCJ" | sed -E 's/.*: *"//; s/"$//' || true)
+for x in strace ncdu psmisc net-tools man-db; do
+  check "apt-packages installs $x ($APT)" bash -c '[[ ",$1," == *",$0,"* ]]' "$x" "$APT"
+done
+for e in Shopify.ruby-lsp misogi.ruby-rubocop timonwong.shellcheck foxundermoon.shell-format \
+  rogalmic.bash-debug gabrieletassoni.thecore Anthropic.claude-code; do
+  check "VS Code extension $e is listed" grep -q "\"$e\"" "$DCJ"
+done
+check "no socket-gid script in a Workspace (docker-outside-of-docker aligns the group)" \
+  bash -c '[ ! -e "$0/.devcontainer/docker-socket-gid.sh" ] && ! grep -q "group_add\|docker.sock" "$0/.devcontainer/docker-compose.yml"' "$WS"
+# The Workspace's own extensions, as a Workspace would write them: an extra
+# environment variable for app, one small Debian package (with a comment and an
+# empty line the install ignores).
+cat > "$WS/WORKSPACE.compose.yml" <<'YAML'
+services:
+  app:
+    environment:
+      TW_EXTENSION_VARIABLE: from-workspace-compose
+YAML
+printf '# a comment\n\nhello\n  # an indented comment\n' > "$WS/WORKSPACE.packages"
 check "CLAUDE.md says it is generated and imports WORKSPACE.md" \
   bash -c 'grep -qi "never edit" "$0/CLAUDE.md" && grep -qx "@WORKSPACE.md" "$0/CLAUDE.md"' "$WS"
 check "WORKSPACE.md has its sections" bash -c 'for s in Tracker Forge "Gem servers" Repos Customers; do grep -qx "## $s" "$0/WORKSPACE.md" || exit 1; done' "$WS"
@@ -235,7 +273,8 @@ run_dc() {
     npm_config_cache=${npm_config_cache:-$REAL_HOME/.npm} THECORE_DEV_IMAGE=$DEV \
     "${DEVCONTAINER[@]}" "$@"
 }
-rc=0; run_dc up --workspace-folder "$WS" > "$WORK/up.log" 2>&1 || rc=$?
+# --frozen-lockfile: the template's devcontainer-lock.json covers every feature as resolved
+rc=0; run_dc up --frozen-lockfile --workspace-folder "$WS" > "$WORK/up.log" 2>&1 || rc=$?
 check "devcontainer up succeeds (rc $rc: $(tail -5 "$WORK/up.log" | tr '\n' ' '))" [ "$rc" -eq 0 ]
 if [ "$rc" -ne 0 ]; then finish; exit 1; fi
 
@@ -257,6 +296,30 @@ check "the glab login, ~/.claude, ~/.claude.json and ~/.docker/config.json are m
 check "~/.config is the user's (mounts did not make it root's)" inside 'touch ~/.config/x'
 check "initializeCommand captured the identity in .devcontainer/.env" \
   grep -qx "HOST_USER=$(id -un)" "$WS/.devcontainer/.env"
+
+# ── features, the system-tests profile, the Workspace's extensions (#84) ──────
+echo "=== features and extensions ==="
+for t in gh glab claude node npm docker lsof htop strace netstat killall ncdu nano vi less dialog man jq zip ip; do
+  check "$t is on PATH" inside "command -v $t > /dev/null"
+done
+host_daemon=$("${DOCKER[@]}" info --format '{{.ID}}' 2> /dev/null || true)
+check "docker talks to the host daemon, without sudo" \
+  bash -c '[ -n "$0" ] && [ "$0" = "$1" ]' "$host_daemon" "$(inside "docker info --format '{{.ID}}'")"
+check "docker sees the Workspace's own db container" \
+  bash -c 'grep -q "$0" <<< "$1"' "$NAME" "$(inside "docker ps --filter label=com.docker.compose.service=db --format '{{.Label \"com.docker.compose.project\"}}'")"
+running() { "${DOCKER[@]}" ps --filter "label=com.docker.compose.project=$NAME" --format '{{.Label "com.docker.compose.service"}}' | sort | tr '\n' ' '; }
+check "the system-tests profile is off by default ($(running))" bash -c '[[ " $0" != *" selenium "* && " $0" != *" openldap "* ]]' "$(running)"
+app_id() { "${DOCKER[@]}" ps -q --filter "label=com.docker.compose.project=$NAME" --filter label=com.docker.compose.service=app; }
+APP_ID=$(app_id)
+# on demand, from a Workspace terminal, as docs/agents/devcontainer.md says
+rc=0; out=$(inside "docker compose -p $NAME -f .devcontainer/docker-compose.yml -f WORKSPACE.compose.yml --profile system-tests up -d selenium openldap 2>&1") || rc=$?
+check "the system-tests profile starts on demand (rc $rc: $(running))" \
+  bash -c '[ "$1" -eq 0 ] && [[ " $0" == *" selenium "* && " $0" == *" openldap "* && " $0" == *" app "* ]]' "$(running)" "$rc"
+check "app reaches selenium and openldap (also as ldap) by name" \
+  inside 'getent hosts selenium > /dev/null && getent hosts openldap > /dev/null && getent hosts ldap > /dev/null && [ "$SELENIUM_URL" = http://selenium:4444 ]'
+check "starting the profile left app as it was (same container)" bash -c '[ -n "$0" ] && [ "$0" = "$1" ]' "$APP_ID" "$(app_id)"
+check "WORKSPACE.compose.yml's variable reaches app" [ "$(inside 'echo $TW_EXTENSION_VARIABLE')" = from-workspace-compose ]
+check "WORKSPACE.packages' package is installed" inside 'dpkg -s hello > /dev/null && command -v hello > /dev/null'
 
 # ── databases ─────────────────────────────────────────────────────────────────
 echo "=== Postgres and databases ==="
