@@ -33,7 +33,7 @@ docker login
 DOCKERUSER=myorg ./bin/build
 ```
 
-All four entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]`, which owns tagging (`:latest`, `:MAJOR`, `:DOCKERVERSION`), `DOCKERUSER`, and push mechanics. The VS Code extension is packaged via `bin/hooks/package-vscode-extension.sh`, which discovers any extension in `submodules/*/` (looks for `extension.js`) using `vsce`, outputting to `build/thecore.vsix`.
+All four entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]`, which owns tagging (`:latest`, `:MAJOR`, `:DOCKERVERSION`), `DOCKERUSER`, and push mechanics. The dev image's pre-build hook `bin/hooks/extension-version.sh` finds the VS Code extension in `submodules/*/` (looks for `extension.js`) and writes its version to `build/thecore-version.txt` (the motd's comparison). The extension itself is not packaged or bundled in the image any more: it comes from the extension stores (#79).
 
 ### Creating a New Major Version
 
@@ -75,11 +75,12 @@ bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]
 - Sourcing `bin/version.sh` and `bin/docker-push.sh`
 - Pre-build hook invocation (optional third argument, run as a subprocess)
 
-Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/package-vscode-extension.sh`.
+Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/extension-version.sh`.
 
 ### Docker Images
 
 - `Dockerfile.dev` builds **on top of** `thecore-common` (not from scratch)
+- `thecore-common` is the full base: everything `thecore-runtime` has, plus the full Ruby image's toolchain and headers, `build-essential`, git, openssh-client, rsync, sudo, wget, unzip, gnupg, procps and the Docker CLI with the buildx and compose plugins from Docker's apt repository: no Docker engine, no containerd (#79). The dev image adds only the global gems (rake, the pinned Rails, foreman, rufo; `/usr/local/bundle` 1777 in the same layer), the `docker` group, `vscode` and the Workspace pieces. It is the ATOM CI line's job image, and CI never runs devcontainer features, so whatever a job needs lives in `thecore-common`. Developer conveniences (lsof, htop, strace, net-tools, psmisc, ncdu, nano, vim-tiny, less, dialog, man-db, jq, zip, iproute2) are in no image: a Workspace devcontainer gets them from the `common-utils` and `apt-packages` features (spec #75). None of the packages the research marked "drop" is in any image (`test/images.sh` checks all of it)
 - `Dockerfile.deploy` builds on top of the slim `thecore-runtime`: it has no compiler, so app images build in two stages. `docker/Dockerfile` (the default of `app-compile.sh`) runs `bundle install` and `bundle clean` on `thecore-common` with the deploy image's bundle settings (path `/app/vendor/bundle`, `without development test`, `build.nokogiri --use-system-libraries`) and the `bundle_env` secret mount, then copies `/app` with its bundle onto `thecore`. Its two images are build args (`THECORE_BUILDER_IMAGE`, `THECORE_RUNTIME_IMAGE`, default the `:3` tags) only so the test suites can build on local images. **An app with its own `Dockerfile` must also build in two stages**, `bundle clean` included: a single-stage build that compiles native gems on `thecore` fails
 - `thecore-runtime` carries the runtime libraries of the gems the apps load, `ping`, `poppler-utils`, `imagemagick`, `libvips42`, `smbclient`, `ca-certificates`, `curl` (the deploy compose's default backend healthcheck) and en_US.UTF-8 only. A library an app proves missing is added there (`test/images.sh` boots a fixture app with pg, nokogiri, ruby-vips and tiny_tds on it); its size has a budget in that suite, raised only deliberately
 - The `scripts/` directory is copied into images at `/usr/bin/` (making scripts globally available)
