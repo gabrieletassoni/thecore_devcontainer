@@ -1,0 +1,6 @@
+gemserver/
+apps/host/Gemfile.lock
+apps/host/Gemfile.workspace*
+apps/host/.bundle/
+apps/host/tmp/
+apps/host/log/
