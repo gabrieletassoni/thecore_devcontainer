@@ -12,7 +12,7 @@ The forge that hosts this Workspace's repos, and the account or group they live 
 
 ## Gem servers
 
-The gem servers this Workspace's apps and ATOMs install from and publish to.
+The gem servers this Workspace's apps and ATOMs install from and publish to. `thecore-workspace add-atom --new` publishes private ATOMs to the one named by a line of its own here, `URL: https://<gem server>`; a public ATOM (`--public`) goes to rubygems.org.
 
 ## Repos
 

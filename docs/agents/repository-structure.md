@@ -9,7 +9,7 @@ Four images are produced, built in this order:
 |---|---|---|
 | `Dockerfile.runtime` | `gabrieletassoni/thecore-runtime` | Slim runtime base (`ruby:<patch>-slim-bookworm`): only what a running app needs, no compiler, `-dev` package, git, ssh, sudo, Docker CLI or editor |
 | `Dockerfile.common` | `gabrieletassoni/thecore-common` | Full base (`ruby:<patch>-bookworm`, same patch): build, CI and development; the runtime base's contents plus the toolchain, git, ssh, rsync, sudo and the Docker CLI with buildx and compose (no engine), no dev conveniences |
-| `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | Dev and CI job image on `thecore-common`: global rake/Rails/foreman/rufo, `vscode` in sudo and docker, the rename script and the Workspace template |
+| `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | Dev and CI job image on `thecore-common`: global rake/Rails/foreman/rufo/thecore_generators, `vscode` in sudo and docker, the rename script and the Workspace template |
 | `Dockerfile.deploy` | `gabrieletassoni/thecore` | Production image, on `thecore-runtime`; app images build their gems on `thecore-common` and copy them onto it (two-stage `docker/Dockerfile`) |
 
 ## Repository Structure
@@ -25,6 +25,7 @@ thecore_devcontainer/
 │   ├── build-common        # Delegates to build-image (thecore-common)
 │   ├── build-for-dev       # Delegates to build-image (dev image + extension version hook)
 │   ├── build-for-deploy    # Delegates to build-image (thecore deploy image)
+│   ├── thecore-generators-gem # Builds an unpublished thecore_generators gem from a checkout into build/, for local builds of Dockerfile.dev (#92)
 │   ├── hooks/
 │   │   └── extension-version.sh  # Pre-build hook: the extension's version → build/thecore-version.txt (no .vsix bundled, #79)
 │   ├── version.sh          # Exports versioning variables (sourced only by build-image)

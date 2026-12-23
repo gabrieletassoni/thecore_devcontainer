@@ -101,6 +101,13 @@ class ForgeResolveTest < Minitest::Test
                  resolve(owner: "https://git.example.test/team")
   end
 
+  def test_a_forge_alone_is_the_workspace_s_owner_on_that_forge
+    workspace_md("URL: https://gitlab.example.test/acme")
+
+    assert_equal Target.new(kind: "gitlab", host: "gitlab.example.test", owner: "acme"), resolve(forge: "gitlab")
+    assert_raises(ThecoreWorkspace::UsageError) { resolve(forge: "github") }
+  end
+
   def test_unknown_forge_and_missing_owner_are_usage_errors
     assert_raises(ThecoreWorkspace::UsageError) { resolve(forge: "bitbucket", owner: "x") }
     assert_raises(ThecoreWorkspace::UsageError) { resolve(forge: "github") }
