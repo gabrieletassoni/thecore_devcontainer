@@ -52,7 +52,7 @@ Keep `CLAUDE.md`, or the `docs/agents/` file it points to, accurate whenever the
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh` and `debian-copyright-kept.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
+Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh`, `debian-copyright-kept.sh` and `image-stale-gems.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
 
 ### Rules that always apply
 
@@ -61,6 +61,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 - A Labs deploy (`TARGETENV=dev`) keeps the Initial administrator's password in the GitLab group `installations/labs` and fails without `LABS_CREDENTIALS_TOKEN`; customer deploys never touch it (ADR 0010, `test/labs-admin-credentials.sh`).
 - The base image keeps `/usr/share/doc/*/copyright` (the OS packages' only licence data, read by SBOM and licence scanners): clean `/usr/share/doc` around them, never `rm -rf` it (#28, `test/debian-copyright-kept.sh`).
 - `docker-build.sh` builds with `docker/dockerignore.default` when the project has no `.dockerignore`, and never pushes an image containing `vendor/external`, `vendor/submodules` or `.env*` (`scripts/image-forbidden-paths.sh`; #27, `test/docker-build-context.sh`). The default must never exclude `vendor/bundle` or `vendor/custombuilds`.
+- `docker/Dockerfile` runs `bundle clean` right after `bundle install`: the apps' CI cache brings gem versions the lock no longer selects, and scanners report them. Never `--force` (without a bundle path it would remove the image's own gems). An app with its own `Dockerfile` must do the same (#65, `test/image-stale-gems.sh`).
 - After the push, `docker-build.sh` writes the image SBOM (`sbom/image-<repo>-<version>.cdx.json` + `.sha256`, Trivy CycloneDX 1.7 of the pushed tag) and the Trivy scan of its digest (`security-reports/trivy-image-<repo>.json`) with the Trivy pinned by digest in the ATOM CI line's `ci/versions.yml`, never a second pin: no SBOM fails the build, the scan never does (`scripts/image-sbom.sh`; #26, `test/image-sbom.sh`).
 - `ulimits: nofile` must live in the compose file, never a `Dockerfile` `RUN ulimit` (ADR 0001).
 - `.devcontainer/heal-stale-containers.sh` is the canonical copy: change it here, run `test/heal-stale-containers.sh`, then copy it everywhere (ADR 0005). Same for `.devcontainer/docker-socket-gid.sh` with `test/docker-socket-gid.sh` (ADR 0006).

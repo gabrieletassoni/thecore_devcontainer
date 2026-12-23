@@ -27,7 +27,7 @@ thecore_devcontainer/
 │   ├── version.sh          # Exports versioning variables (sourced only by build-image)
 │   └── docker-push.sh      # Pushes built images to Docker Hub (sourced only by build-image)
 ├── docker/                 # Production runtime configs
-│   ├── Dockerfile          # Default app Dockerfile (app-compile.sh fallback when the app has none)
+│   ├── Dockerfile          # Default app Dockerfile (app-compile.sh fallback when the app has none); bundle clean drops old cached gems (#65)
 │   ├── dockerignore.default  # Build context exclusions docker-build.sh uses when the app has no .dockerignore (#27)
 │   ├── docker-compose.yml  # Production services: db, backend, worker
 │   ├── docker-compose.net.yml  # Adds nginx-proxy + Let's Encrypt support

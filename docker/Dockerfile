@@ -10,4 +10,5 @@ RUN --mount=type=secret,id=bundle_env \
     bundle config set path "/app/vendor/bundle" \
     && bundle config get path \
     && bundle install \
+    && bundle clean \
     && rm -rf tmp/cache/* /tmp/*
