@@ -4,13 +4,15 @@
 
 ### Dev Container (vscode-devcontainers-thecore)
 
-The dev image runs as user `vscode` with passwordless sudo and Docker group membership. The `.bashrc` configuration sets `THECORE_APP_DIR` to the mounted app's folder, printed by `thecore-app-dir.sh`: the first folder with a `Gemfile` under `/workspaces/*/`, then `/workspaces/*/*/` (the same order `thecore-motd.sh` uses), so `/workspaces/app` for apps created from the thecore samples and `/workspaces/project/backend` for the extension's scaffold, falling back to the latter when none is mounted. Then:
+The dev image runs as user `vscode` with passwordless sudo (the group-based `%sudo` rule) and Docker group membership; CI jobs use it as it is. A Workspace devcontainer builds a derived image that renames `vscode` to the host user (see "Host identity" below). The `.bashrc`, which works for whatever name the user ends up with, configuration sets `THECORE_APP_DIR` to the mounted app's folder, printed by `thecore-app-dir.sh`: the first folder with a `Gemfile` under `/workspaces/*/`, then `/workspaces/*/*/` (the same order `thecore-motd.sh` uses), so `/workspaces/app` for apps created from the thecore samples and `/workspaces/project/backend` for the extension's scaffold, falling back to the latter when none is mounted. Then:
 - `APPBIN=$THECORE_APP_DIR/bin`
 - `COMPOSE_PROJECT_NAME=thecore_test`
 - `BUNDLE_APP_CONFIG=$THECORE_APP_DIR/.bundle`
 - the prompt's version read from `$THECORE_APP_DIR/version`
 - Gems installed into `vendor/bundle` inside the workspace
-- `sudo chown -R vscode:vscode` of `~` and of `$THECORE_APP_DIR`, each only when `vscode` does not already own the folder itself: `.bashrc` runs on every interactive shell, including the one VS Code's environment probe (`userEnvProbe: loginInteractiveShell`) starts and gives up on after about 10 s, and an unconditional recursive chown of a workspace with large `vendor/` working clones took longer than that, so the devcontainer failed to open with "Unable to resolve your shell environment". Tested by `test/bashrc-chown.sh`.
+- `$THECORE_APP_DIR/.bundle/config` created only when the app folder exists (with no app mounted the fallback path is not created)
+
+`.bashrc` runs no `chown` and names no `vscode`: it runs on every interactive shell, including the one VS Code's environment probe (`userEnvProbe: loginInteractiveShell`) gives up on after about 10 s, and the former ownership self-heal (a conditional recursive `sudo chown -R vscode:vscode` of `~` and of the app folder) once made the devcontainer fail to open with "Unable to resolve your shell environment". Ownership now comes from the identity itself: the container user is the host user, so every file is already theirs (#74). `test/host-identity.sh` checks that `bash -i` prints no error and calls no `chown`.
 
 The working directory inside the container is `/workspaces/project`.
 
@@ -23,3 +25,21 @@ VS Code starts a compose devcontainer with `docker compose up --no-recreate`, so
 ### Docker socket group from the host
 
 The app container bind-mounts the host's `/var/run/docker.sock`, which keeps the host's group id; the image's `docker` group has its own (996), so on most hosts `vscode` got `permission denied` and Docker worked only through `sudo`. `.devcontainer/docker-socket-gid.sh`, run by `initializeCommand` on the host after the heal script, writes the socket's gid to `.devcontainer/.env` (gitignored), and `docker-compose.yml` adds it to the app container with `group_add: ["${DOCKER_SOCKET_GID:-996}"]` (`docs/adr/0006-docker-socket-gid-from-the-host.md`). It takes effect when the container is created: rebuild it after the host's gid changes. Canonical copy, like the heal script: change it here, run `test/docker-socket-gid.sh`, then copy it to every app and scaffolding source.
+
+### Host identity
+
+Inside a Workspace devcontainer the developer is themselves: same user name, uid, gid and HOME path as on the host, so files created in bind mounts are theirs on both sides and absolute paths stored by host tools (Claude Code plugins, gh and glab logins, git worktrees) work unchanged (spec #74). Three pieces, tested together by `test/host-identity.sh`:
+
+- **Host-side capture**, `.devcontainer/host-identity.sh`, run by the Workspace devcontainer's `initializeCommand` on the host. It writes `HOST_USER`, `HOST_UID`, `HOST_GID` and `HOST_HOME` to `.devcontainer/.env` (gitignored), rewriting only those four keys and keeping every other line. Where the host gives no identity (a Windows path, `id` unavailable) it writes them empty and warns that the container stays `vscode`. It always exits 0, so it never stops the folder from opening. Canonical copy, like the heal script: change it here, run the suite, then copy it to the Workspace template.
+- **Rename script**, `/usr/bin/thecore-host-user.sh <user> <uid> <gid> <home>`, in the dev image (copied by `Dockerfile.dev`), run as root at build time:
+  - renames `vscode` and its primary group to `<user>`, sets `<uid>` and `<gid>`, moves HOME to `<home>` (creating its parent, e.g. `/Users` on macOS) and chowns only the moved home;
+  - keeps `sudo` and `docker` (creating a missing group, and the `%sudo ALL=(ALL) NOPASSWD:ALL` rule if absent);
+  - `<gid>` already taken by another group (gid 20 on macOS is Debian's `dialout`): that group becomes the user's primary group, no group is renamed;
+  - `<uid>` already taken by another user: fails naming both (`uid 33 is taken by user www-data in the image; cannot give it to <user>`), so a build never yields a half-renamed user;
+  - any value empty: a no-op with a warning, the user stays `vscode`;
+  - already renamed: a no-op.
+- **Derived image**: the published dev image plus one `RUN` of the rename with the `.env` values as build args, then `USER` the host user (`vscode` when empty). `test/fixtures/host-identity/Dockerfile` is the recipe; the Workspace devcontainer template (spec #75) uses the same form, with `remoteUser`/`containerUser` set to `${localEnv:USER}`, `updateRemoteUserUID: false`, and the Workspace mounted at `${localWorkspaceFolder}`.
+
+The published dev image itself is not renamed: it still runs as `vscode`, as CI jobs expect.
+
+Platforms: Linux is the target. On macOS (Docker Desktop) HOME is `/Users/<user>` and uid/gid are what the rename sets, best effort; from a Windows path the user stays `vscode`.
