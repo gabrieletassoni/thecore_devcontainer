@@ -18,6 +18,7 @@ Four images are produced, built in this order:
 thecore_devcontainer/
 ├── bin/                    # Build orchestration scripts
 │   ├── check-ci-versions   # CI: fails when compose images (the Workspace template's db included) / both bases' Ruby (Dockerfile.common, Dockerfile.runtime) / the workflows' Trivy drift from the ATOM CI line's ci/versions.yml
+│   ├── check-workspace-guide # CI (blocking): the Workspace guide's consistency check: commands in the reference and CLAUDE.md, rule imports, by-hand pages, links (spec #77)
 │   ├── build               # Main entry point: runs the four builds in order (runtime, common, dev, deploy)
 │   ├── build-runtime       # Delegates to build-image (thecore-runtime)
 │   ├── build-image         # Deep module: owns tagging, DOCKERUSER, build-arg, push
@@ -74,14 +75,19 @@ thecore_devcontainer/
 │   └── gitignore.block     # the managed block of the Workspace's .gitignore
 ├── workspace-tool/         # thecore-workspace, the Workspace tool: Ruby, standard library only (dev image: /usr/share/thecore/workspace-tool/, /usr/bin/thecore-workspace; spec #76)
 │   ├── bin/thecore-workspace
-│   ├── lib/thecore_workspace/commands/  # one file per command; its `describe` is the command source of help and CLAUDE.md's command section
+│   ├── lib/thecore_workspace/commands/  # one file per command; its `describe` is the command source of help, CLAUDE.md's command section and the guide's reference
 │   └── .rubocop.yml        # rubocop for the tool (test/workspace-tool.sh runs it)
 ├── workspace-guide/        # The Workspace guide's source (dev image: /usr/share/thecore/workspace-guide/), rendered into a Workspace's docs/guide/ (replaced whole)
-│   └── rules/              # the rule pages, one per rule; the generated CLAUDE.md imports every one (#85)
+│   ├── README.md           # the guide's index: the task areas and the list of rule pages
+│   ├── start/ daily-work/ creating/ releasing/ maintaining/  # task pages, each folder with its README.md index
+│   ├── rules/              # the rule pages only, one per rule; the generated CLAUDE.md imports every one (#85)
+│   ├── by-hand/            # one page per skill flow (<flow>.md), the same steps without AI
+│   └── reference/README.md # the command reference, filled by the renderer with `thecore-workspace help --reference`
 ├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host, 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
 ├── test/                   # Shell test suites (see `docs/agents/testing.md`)
 ├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger
 ├── .github/workflows/ci-versions.yml # bin/check-ci-versions: compose images, Ruby and Trivy equal to the ATOM CI line's ci/versions.yml (atom-ci/v3)
+├── .github/workflows/workspace-guide.yml # bin/check-workspace-guide (blocking): the Workspace guide, help and the CLAUDE.md template in step (spec #77)
 ├── .github/workflows/trivy.yml # Trivy scan of the published images (see `docs/agents/security-scanning.md`)
 ├── .trivyignore.yaml       # CVEs the nightly Trivy fail gate accepts, each with an expiry
 ├── Dockerfile.runtime      # Runtime base definition (slim)

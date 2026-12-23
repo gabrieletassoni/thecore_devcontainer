@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
 module ThecoreWorkspace
-  # Prints the command source (Command.describe of every command) in its three
+  # Prints the command source (Command.describe of every command) in its four
   # forms: the overview (`help`), one command (`help <command>`, `<command>
-  # --help`) and the Markdown section of the generated CLAUDE.md (`help
-  # --markdown`). Nothing else describes the commands.
+  # --help`), the Markdown section of the generated CLAUDE.md (`help
+  # --markdown`) and the Workspace guide's command reference (`help
+  # --reference`). Nothing else describes the commands.
   module Reference
     module_function
 
@@ -45,6 +46,33 @@ module ThecoreWorkspace
         end
       end
       lines.join("\n")
+    end
+
+    # The body of the Workspace guide's reference page (docs/guide/reference/README.md,
+    # between its markers): every command in full, one heading each, so the guide's
+    # consistency check (bin/check-workspace-guide) finds `### <name>` for each.
+    def guide_markdown
+      lines = ["Every `thecore-workspace` command, by intent, generated from the tool's command source: " \
+               "`thecore-workspace help <command>` prints the same in a terminal."]
+      by_group(Command.all).each do |title, cmds|
+        lines << "" << "## #{title}"
+        cmds.each { |c| lines.concat(["", "### #{c.command_name}", ""], guide_entry(c)) }
+      end
+      lines.join("\n")
+    end
+
+    def guide_entry(command)
+      lines = ["```", "thecore-workspace #{command.usage}", "```", "", prose(command.intent), "",
+               "- When to use: #{prose(command.use_when)}", "- Skill flows: #{prose(command.flows)}"]
+      lines.push("", prose(command.details)) if command.details
+      options = command.option_summary
+      lines.push("", "Options:", "", "```", options.chomp, "```") unless options.empty?
+      lines
+    end
+
+    # Plain text as Markdown prose: a `<name>` placeholder must not read as an HTML tag.
+    def prose(text)
+      text.gsub("<", "\\<")
     end
 
     def by_group(commands)
