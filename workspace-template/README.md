@@ -1,0 +1,21 @@
+# Workspace template
+
+The single source of every Thecore Workspace's generated files (spec #75). The dev image ships it at
+`/usr/share/thecore/workspace-template/` and `thecore-workspace-render.sh <target> <name> <major>`
+writes it into a Workspace. Never edit a rendered copy: change it here.
+
+- `generated/` is **always rewritten**. Its files overwrite the Workspace's at every render; the
+  folders listed in the renderer's `MANAGED_DIRS` (`.devcontainer/`) are replaced whole, so a file
+  dropped here disappears from Workspaces too, except `.devcontainer/.env` (per host, gitignored).
+- `owned/` is **created once**: a file is written only when the Workspace has none, and never
+  overwritten. These are the Workspace's own files (`WORKSPACE.md`, `WORKSPACE.compose.yml`,
+  `WORKSPACE.packages`, `GLOSSARY.md`, `docs/adr/`) and the layout folders' `.gitkeep`.
+- `gitignore.block` is the managed block of the Workspace's `.gitignore`, between the
+  `# BEGIN thecore-workspace` and `# END thecore-workspace` lines; the rest of the file is the
+  Workspace's.
+- In every file, `{{WORKSPACE_NAME}}` and `{{THECORE_MAJOR}}` are replaced with the render's
+  arguments.
+- `.devcontainer/host-identity.sh` and `.devcontainer/heal-stale-containers.sh` are not copied here:
+  `Dockerfile.dev` adds the canonical copies from this repo's `.devcontainer/` to `generated/.devcontainer/`.
+
+Tested end to end by `test/workspace.sh`.
