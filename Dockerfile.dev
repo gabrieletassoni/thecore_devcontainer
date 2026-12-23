@@ -10,6 +10,8 @@ RUN export DEBIAN_FRONTEND=noninteractive \
     lsb-release \
     sudo \
     rsync \
+    # psql for thecore-workspace-db.sh (the Workspace's Postgres, spec #75)
+    postgresql-client \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
 
@@ -64,7 +66,7 @@ COPY scripts/thecore-host-user.sh /usr/bin/
 # The Workspace template and its renderer (spec #75, test/workspace.sh), with
 # the canonical host-side scripts every Workspace devcontainer runs, and the
 # Workspace guide the renderer copies into docs/guide/ (#85).
-COPY scripts/thecore-workspace-render.sh /usr/bin/
+COPY scripts/thecore-workspace-render.sh scripts/thecore-workspace-db.sh /usr/bin/
 COPY workspace-template/ /usr/share/thecore/workspace-template/
 COPY workspace-guide/ /usr/share/thecore/workspace-guide/
 COPY .devcontainer/host-identity.sh .devcontainer/heal-stale-containers.sh /usr/share/thecore/workspace-template/generated/.devcontainer/
