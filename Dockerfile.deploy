@@ -1,5 +1,7 @@
 ARG THECORE_VERSION=3
-FROM gabrieletassoni/thecore-common:${THECORE_VERSION}
+# On the slim runtime base: no compiler here, so apps build their gems on thecore-common and copy
+# them in (two-stage docker/Dockerfile).
+FROM gabrieletassoni/thecore-runtime:${THECORE_VERSION}
 
 USER root
 # Add the entrypoints, Puma's sizing and the worker's healthcheck

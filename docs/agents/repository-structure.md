@@ -4,20 +4,22 @@
 
 ## Images
 
-Three images are produced:
+Four images are produced, built in this order:
 | Image | Docker Hub Tag | Purpose |
 |---|---|---|
-| `Dockerfile.common` | `gabrieletassoni/thecore-common` | Base image: Ruby 3.3 (patch pinned), system libraries |
+| `Dockerfile.runtime` | `gabrieletassoni/thecore-runtime` | Slim runtime base (`ruby:<patch>-slim-bookworm`): only what a running app needs, no compiler, `-dev` package, git, ssh, sudo, Docker CLI or editor |
+| `Dockerfile.common` | `gabrieletassoni/thecore-common` | Full base (`ruby:<patch>-bookworm`, same patch): build, CI and development, system libraries |
 | `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | Full dev environment with Docker, Rails tools, VS Code extension |
-| `Dockerfile.deploy` | `gabrieletassoni/thecore` | Minimal production-ready image |
+| `Dockerfile.deploy` | `gabrieletassoni/thecore` | Production image, on `thecore-runtime`; app images build their gems on `thecore-common` and copy them onto it (two-stage `docker/Dockerfile`) |
 
 ## Repository Structure
 
 ```
 thecore_devcontainer/
 ├── bin/                    # Build orchestration scripts
-│   ├── check-ci-versions   # CI: fails when compose images (the Workspace template's db included) / Dockerfile.common's Ruby / the workflows' Trivy drift from the ATOM CI line's ci/versions.yml
-│   ├── build               # Main entry point: runs all three builds sequentially
+│   ├── check-ci-versions   # CI: fails when compose images (the Workspace template's db included) / both bases' Ruby (Dockerfile.common, Dockerfile.runtime) / the workflows' Trivy drift from the ATOM CI line's ci/versions.yml
+│   ├── build               # Main entry point: runs the four builds in order (runtime, common, dev, deploy)
+│   ├── build-runtime       # Delegates to build-image (thecore-runtime)
 │   ├── build-image         # Deep module: owns tagging, DOCKERUSER, build-arg, push
 │   ├── build-common        # Delegates to build-image (thecore-common)
 │   ├── build-for-dev       # Delegates to build-image (dev image + VS Code extension hook)
@@ -27,7 +29,7 @@ thecore_devcontainer/
 │   ├── version.sh          # Exports versioning variables (sourced only by build-image)
 │   └── docker-push.sh      # Pushes built images to Docker Hub (sourced only by build-image)
 ├── docker/                 # Production runtime configs
-│   ├── Dockerfile          # Default app Dockerfile (app-compile.sh fallback when the app has none); bundle clean drops old cached gems (#65)
+│   ├── Dockerfile          # Default app Dockerfile (app-compile.sh fallback when the app has none): two stages, gems on thecore-common, app on thecore (#78); bundle clean drops old cached gems (#65)
 │   ├── dockerignore.default  # Build context exclusions docker-build.sh uses when the app has no .dockerignore (#27)
 │   ├── docker-compose.yml  # Production services: db, backend, worker
 │   ├── docker-compose.net.yml  # Adds nginx-proxy + Let's Encrypt support
@@ -76,7 +78,8 @@ thecore_devcontainer/
 ├── .github/workflows/ci-versions.yml # bin/check-ci-versions: compose images, Ruby and Trivy equal to the ATOM CI line's ci/versions.yml (atom-ci/v3)
 ├── .github/workflows/trivy.yml # Trivy scan of the published images (see `docs/agents/security-scanning.md`)
 ├── .trivyignore.yaml       # CVEs the nightly Trivy fail gate accepts, each with an expiry
-├── Dockerfile.common       # Base image definition
+├── Dockerfile.runtime      # Runtime base definition (slim)
+├── Dockerfile.common       # Full base definition
 ├── Dockerfile.dev          # Dev image definition
 ├── Dockerfile.deploy       # Deploy image definition
 ├── .rubocop.yml            # RuboCop config (targets Ruby 2.5+)

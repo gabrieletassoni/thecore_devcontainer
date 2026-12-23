@@ -6,11 +6,14 @@ Builds and publishes Docker images that provide a standardized development and d
 
 | Image | Docker Hub Tag | Purpose |
 |---|---|---|
-| `Dockerfile.common` | [`gabrieletassoni/thecore-common`](https://hub.docker.com/repository/docker/gabrieletassoni/thecore-common) | Base: Ruby 3.3 (patch pinned), system libraries, shared scripts |
+| `Dockerfile.runtime` | [`gabrieletassoni/thecore-runtime`](https://hub.docker.com/repository/docker/gabrieletassoni/thecore-runtime) | Slim runtime base: only what a running app needs, no compiler or dev tools |
+| `Dockerfile.common` | [`gabrieletassoni/thecore-common`](https://hub.docker.com/repository/docker/gabrieletassoni/thecore-common) | Full base for build, CI and development: Ruby 3.3 (same patch), build tools, system libraries, shared scripts |
 | `Dockerfile.dev` | [`gabrieletassoni/vscode-devcontainers-thecore`](https://hub.docker.com/repository/docker/gabrieletassoni/vscode-devcontainers-thecore) | Full dev environment: Docker-in-Docker, Rails tools, VS Code extension |
-| `Dockerfile.deploy` | [`gabrieletassoni/thecore`](https://hub.docker.com/repository/docker/gabrieletassoni/thecore) | Minimal production image: Rails server + Solid Queue worker |
+| `Dockerfile.deploy` | [`gabrieletassoni/thecore`](https://hub.docker.com/repository/docker/gabrieletassoni/thecore) | Production image on `thecore-runtime`: Rails server + Solid Queue worker |
 
-Build order is always: **common → dev → deploy**.
+Build order is always: **runtime → common → dev → deploy**.
+
+App images build in two stages: gems on `thecore-common`, the app on `thecore` (`docker/Dockerfile`, the default `app-compile.sh` uses). An app with its own `Dockerfile` must build the same way: the deploy image has no compiler.
 
 ## Building
 
@@ -18,10 +21,11 @@ Build order is always: **common → dev → deploy**.
 # Prerequisite
 docker login
 
-# Build and push all three images
+# Build and push all four images
 ./bin/build
 
 # Build individual images
+./bin/build-runtime      # thecore-runtime
 ./bin/build-common       # thecore-common
 ./bin/build-for-dev      # dev image (also packages the VS Code extension)
 ./bin/build-for-deploy   # deploy image
@@ -30,7 +34,7 @@ docker login
 DOCKERUSER=myorg ./bin/build
 ```
 
-All three entry points delegate to `bin/build-image`, which owns tagging, versioning, and push mechanics.
+All four entry points delegate to `bin/build-image`, which owns tagging, versioning, and push mechanics.
 
 ## Versioning
 
