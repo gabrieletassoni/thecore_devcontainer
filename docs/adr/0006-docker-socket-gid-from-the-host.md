@@ -1,6 +1,8 @@
 # Give the devcontainer user the host's Docker socket group
 
-**Status**: accepted
+**Status**: accepted for host apps' own devcontainers; superseded for Workspace devcontainers by the `docker-outside-of-docker` devcontainer feature (spec #75, #84)
+
+A Workspace devcontainer (`workspace-template/`) has no `docker-socket-gid.sh` and no `group_add`: the `docker-outside-of-docker` feature mounts the host's socket at `/var/run/docker-host.sock` and, at every container start, gives the image's `docker` group the socket's gid (or, when another group already holds it, proxies the socket with socat for the user). It follows a changed host gid at the next start, without a rebuild. This ADR keeps applying to the devcontainers that still bind-mount the socket themselves, until their migration sweep moves them into a Workspace.
 
 On 2026-11-19, inside the PJM devcontainer, every `docker` command as `vscode` failed with:
 
