@@ -50,6 +50,19 @@ echo "=== the consistency check ==="
 rc=0; out=$(bin/check-workspace-guide 2>&1) || rc=$?
 check "the real guide, help and CLAUDE.md template are consistent (rc $rc)" [ "$rc" -eq 0 ]
 [ "$rc" -eq 0 ] || echo "$out"
+# What the check can't know from a fixture: the by-hand pages lead to their skill's source, and a
+# reader reaches every page from its folder's index (the rule pages from the guide's).
+for page in workspace-guide/by-hand/*.md; do
+  flow=$(basename "$page" .md); [ "$flow" != README ] || continue
+  check "the /$flow by-hand page links the skill's source" \
+    grep -qF "(https://github.com/mattpocock/skills/blob/main/skills/engineering/$flow/SKILL.md)" "$page"
+done
+for page in workspace-guide/*/*.md; do
+  name=$(basename "$page"); dir=$(dirname "$page"); index=$dir/README.md; link=$name
+  [ "$name" != README.md ] || { index=workspace-guide/README.md; link=$(basename "$dir")/README.md; }
+  [ "$dir" != workspace-guide/rules ] || { index=workspace-guide/README.md; link=rules/$name; }
+  check "${page#workspace-guide/} is linked from ${index#workspace-guide/}" grep -qF "]($link)" "$index"
+done
 rc=0; out=$(bin/check-workspace-guide --root "$CLEAN" 2>&1) || rc=$?
 check "the clean fixture passes (rc $rc)" [ "$rc" -eq 0 ]
 [ "$rc" -eq 0 ] || echo "$out"
