@@ -46,6 +46,8 @@ else
   git ls-files -z --cached --others --exclude-standard | grep -zv '^submodules/' | xargs -0 cp --parents -t "$CTX"
   mkdir -p "$CTX/build"
   [ -f build/thecore-version.txt ] && cp build/thecore-version.txt "$CTX/build/" || echo 0.0.0 > "$CTX/build/thecore-version.txt"
+  # a thecore_generators version not on rubygems.org yet: the gem bin/thecore-generators-gem built
+  cp build/thecore_generators-*.gem "$CTX/build/" 2> /dev/null || true
   echo "building the dev image (Dockerfile.dev)..."
   if ! DOCKER_BUILDKIT=1 "${DOCKER[@]}" build -q -f "$CTX/Dockerfile.dev" --build-arg THECORE_IMAGE_VERSION=3.2099.1.2 \
     -t "$DEV" "$CTX" > "$WORK/dev-build.log" 2>&1; then
@@ -69,11 +71,11 @@ tw() { tw_in "$WORK" "$@"; }
 
 # ── lint ──────────────────────────────────────────────────────────────────────
 echo "=== rubocop ==="
-# The dev image has no global rubocop (each repo brings its own): a pinned one,
-# from rubygems.org, in the throwaway container.
+# A pinned rubocop, from rubygems.org in the throwaway container unless it is
+# the one the image has for the generators.
 RUBOCOP_VERSION=1.93.0
 rc=0; out=$("${DOCKER[@]}" run --rm -i -v "$REPO/workspace-tool:/tool:ro" -w /tool -e RUBOCOP_CACHE_ROOT=/tmp "$DEV" \
-  bash -c "gem install --no-document --silent rubocop -v $RUBOCOP_VERSION > /dev/null && rubocop _${RUBOCOP_VERSION}_ --format simple" \
+  bash -c "gem install --no-document --silent --conservative rubocop -v $RUBOCOP_VERSION > /dev/null && rubocop _${RUBOCOP_VERSION}_ --format simple" \
   < /dev/null 2>&1) || rc=$?
 check "rubocop is clean on workspace-tool/ (rc $rc: $(grep -E '^[CWEF]:' <<< "$out" | head -5 | tr '\n' ' '))" [ "$rc" -eq 0 ]
 
@@ -688,6 +690,140 @@ check "after all of it the real Gemfile and Gemfile.lock are byte-identical and 
   "$(real_sums)" "$SUMS" "$(git -C "$WS3" status --porcelain --ignore-submodules=none)"
 rc=0; out=$(tool '' unlink atom_a) || rc=$?
 check "unlinking what is not linked says so, exit 0 (rc $rc)" bash -c '[ "$0" -eq 0 ] && grep -q "nothing to unlink" <<< "$1"' "$rc" "$out"
+
+# ── add-app --new, add-atom --new (#92) ───────────────────────────────────────
+echo "=== add-app --new, add-atom --new ==="
+# Really generated (rails new with its installers, thecore:atom) and bundled from
+# rubygems.org; the forges are the fakes. A thecore_generators version not
+# published yet, which the app's Gemfile names, is served by a stand-in for
+# rubygems.org (test/fixtures/gem-server) through a Bundler mirror in the
+# container's HOME, only while it is needed.
+GEN_VERSION=$("${DOCKER[@]}" run --rm "$DEV" cat /usr/share/thecore/workspace-tool/THECORE_GENERATORS_VERSION)
+check "the image has exactly the thecore_generators Dockerfile.dev pins ($GEN_VERSION)" bash -c '
+  [ "$0" = "$(sed -n "s/^ARG THECORE_GENERATORS_VERSION=//p" Dockerfile.dev)" ] && [ "$1" = "thecore_generators ($0)" ]' \
+  "$GEN_VERSION" "$("${DOCKER[@]}" run --rm "$DEV" gem list -e thecore_generators)"
+NEW_HOME=$WORK/new-home; mkdir -p "$NEW_HOME/.bundle"
+if ! "${DOCKER[@]}" run --rm "$DEV" gem list -r -e -a thecore_generators | grep -qE "[( ]$GEN_VERSION[,)]"; then
+  GEN_GEM=$REPO/build/thecore_generators-$GEN_VERSION.gem
+  [ -f "$GEN_GEM" ] || { fail "thecore_generators $GEN_VERSION is not published: build it with bin/thecore-generators-gem <checkout>"; finish; exit 1; }
+  GEMS=tw-tool-gems-$$
+  "${DOCKER[@]}" run -d --name "$GEMS" --network "$NET" --network-alias gems -v "$REPO/test/fixtures/gem-server:/srv:ro" \
+    -v "$GEN_GEM:/gems/thecore_generators-$GEN_VERSION.gem:ro" "$DEV" \
+    ruby /srv/server.rb "/gems/thecore_generators-$GEN_VERSION.gem" > /dev/null
+  CONTAINERS+=("$GEMS")
+  printf -- '---\nBUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/: "http://gems:9292"\n' > "$NEW_HOME/.bundle/config"
+fi
+TW_OPTS=(--network "$NET" -e PGHOST=db -e PGUSER=postgres -e HOME="$NEW_HOME" "${FORGE_OPTS[@]}")
+# a command in a folder of the Workspace, as the developer runs it in its devcontainer
+in_ws() { local dir=$1; shift; "${DOCKER[@]}" run --rm -i --user "$(id -u):$(id -g)" -v "$WORK:$WORK" -w "$dir" "${GIT_ID[@]}" \
+  "${TW_OPTS[@]}" -e BUNDLE_APP_CONFIG=.bundle "$DEV" bash -c "$1" < /dev/null; }
+tw new ws-new > /dev/null
+WS3=$WORK/ws-new; G3=(git -C "$WS3")
+untouched() { [ -z "$("${G3[@]}" status --porcelain)" ] && [ "$("${G3[@]}" rev-list --count HEAD)" = 1 ] && [ ! -e "$WS3/apps/$1" ] && [ ! -e "$WS3/atoms/$1" ]; }
+
+# refused before anything is written
+rc=0; out=$(tw_in "$WS3" add-app --new shop 2>&1) || rc=$?
+check "with no forge named anywhere it is a usage error saying where to name one (rc $rc)" \
+  bash -c '[ "$0" -eq 2 ] && grep -q -- "--forge" <<< "$1" && grep -q WORKSPACE.md <<< "$1"' "$rc" "$out"
+rc=0; out=$(tw_in "$WS3" add-app --new "Bad Name" --forge github --owner test-dev 2>&1) || rc=$?
+check "a name that is no repo name is a usage error (rc $rc)" bash -c '[ "$0" -eq 2 ] && grep -q "Bad Name" <<< "$1"' "$rc" "$out"
+rc=0; out=$(tw_in "$WS3" add-app "$REMOTES/shop-app.git" --public 2>&1) || rc=$?
+check "--public without --new is a usage error (rc $rc)" bash -c '[ "$0" -eq 2 ] && grep -q -- "--new" <<< "$1"' "$rc" "$out"
+rc=0; out=$(tw_in "$WS3" add-atom --new secret_atom --forge github --owner test-dev 2>&1) || rc=$?
+check "a private ATOM with no gem server named is refused: never rubygems.org by default (rc $rc)" \
+  bash -c '[ "$0" -eq 2 ] && grep -q "Gem servers" <<< "$1" && grep -q -- "--public" <<< "$1"' "$rc" "$out"
+rc=0; out=$(tw_in "$WS3" add-atom --new pub_atom --public --app shop --forge github --owner test-dev 2>&1) || rc=$?
+check "add-atom --new --app is a usage error: a new ATOM edits no app (rc $rc)" bash -c '[ "$0" -eq 2 ] && grep -q -- "--app" <<< "$1"' "$rc" "$out"
+rc=0; out=$(TW_OPTS+=(-e FAKE_GH_AUTH=none); tw_in "$WS3" add-app --new shop --forge github --owner test-dev 2>&1) || rc=$?
+check "gh not logged in: it fails before generating anything (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "gh auth login" <<< "$1"' "$rc" "$out"
+rc=0; out=$(tw_in "$WS3" add-app --new shop --licence 'no/such licence' --forge github --owner test-dev 2>&1) || rc=$?
+check "a failed generation leaves nothing behind (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q LICENCE <<< "$1"' "$rc" "$out"
+check "after every refusal the Workspace is untouched" untouched shop
+
+# a host app, on GitHub
+reset_calls
+rc=0; out=$(tw_in "$WS3" add-app --new shop-front --forge github --owner test-dev 2>&1) || rc=$?
+APP=$WS3/apps/shop-front; app_bare=$FORGES/github/test-dev/shop-front.git
+check "add-app --new shop-front succeeds (rc $rc: $(tail -15 <<< "$out"))" [ "$rc" -eq 0 ]
+check "it is the App template's: slim CLAUDE.md, the standard database.yml, the alternative Gemfile ignored" bash -c '
+  grep -q "^# CLAUDE.md — shop-front" "$0/CLAUDE.md" && grep -q "worktrees" "$0/config/database.yml" && grep -qx "/Gemfile.workspace" "$0/.gitignore" &&
+  [ ! -e "$0/.devcontainer" ] && [ ! -e "$0/.thecore-template-version" ] && [ -x "$0/bin/jobs" ]' "$APP"
+check "on the image's Rails" bash -c 'grep -qE "^    rails \($1\)" "$0/Gemfile.lock"' "$APP" \
+  "$("${DOCKER[@]}" run --rm "$DEV" ruby -e 'puts Gem::Specification.find_all_by_name("rails").map(&:version).max')"
+check "with the CI of its forge" bash -c '[ -f "$0/.github/workflows/ci.yml" ] && [ ! -e "$0/.gitlab-ci.yml" ]' "$APP"
+check "one commit on release/3, the developer's, naming the generators" bash -c '
+  [ "$(git -C "$0" log --format="%s|%an <%ae>|%cn" release/3)" = "chore: new app shop-front from thecore_generators $1|Test Dev <dev@example.test>|Test Dev" ]' "$APP" "$GEN_VERSION"
+check "its tree is clean and holds no installed gem and no key" bash -c '
+  [ -z "$(git -C "$0" status --porcelain)" ] && [ -f "$0/config/master.key" ] && ! git -C "$0" ls-files | grep -qE "^(vendor/bundle|\.bundle)/|master.key"' "$APP"
+check "the forge has that commit on release/3, its default branch" bash -c '
+  [ "$(git --git-dir="$1" rev-parse release/3)" = "$(git -C "$0" rev-parse HEAD)" ] && [ "$2" = release/3 ]' "$APP" "$app_bare" \
+  "$(forge_q 'calls.map { |c| c["body"] && c["body"]["default_branch"] }.compact.join(",")')"
+check "a private repo" [ "$(forge_q 'calls.select { |c| c["endpoint"] == "user/repos" }.map { |c| c["body"].values_at("name", "private").join(" ") }.join(",")')" = "shop-front true" ]
+check "release/3 takes pull requests only, for everybody, with every CI job green" \
+  [ "$(forge_q 'calls.map { |c| c["body"] }.compact.select { |b| (b["rules"] || []).any? { |r| r["type"] == "pull_request" } }.map { |b| [b["bypass_actors"], b["rules"].find { |r| r["type"] == "required_status_checks" }["parameters"]["required_status_checks"].map { |c| c["context"] }.sort] }.inspect')" \
+  = '[[[], ["Licences", "Lint", "Pins", "Practices", "SBOM", "Security", "test / Test suite", "test / Versions"]]]' ]
+check "stable tags are protected and secret scanning is on" \
+  [ "$(forge_q '[calls.count { |c| c["body"] && c["body"]["target"] == "tag" }, calls.count { |c| c["body"] && c["body"]["security_and_analysis"] }].join(" ")')" = "2 1" ]
+check "it is the submodule apps/shop-front on release/3, from the forge" bash -c '
+  [ "$(git -C "$0" config -f .gitmodules submodule.apps/shop-front.url)" = "$1" ] &&
+  [ "$(git -C "$0" config -f .gitmodules submodule.apps/shop-front.branch)" = release/3 ] &&
+  [ -f "$0/apps/shop-front/.git" ] && [ "$(git -C "$0/apps/shop-front" rev-parse --abbrev-ref "@{u}")" = origin/release/3 ]' "$WS3" "$app_bare"
+check "in one umbrella commit, its tree clean" bash -c '
+  [ "$(git -C "$0" log -1 --format=%s)" = "chore(workspace): add app shop-front" ] && [ "$(git -C "$0" rev-list --count HEAD)" = 2 ] &&
+  [ -z "$(git -C "$0" status --porcelain)" ] && [ "$(git -C "$0" rev-parse HEAD:apps/shop-front)" = "$(git -C "$0/apps/shop-front" rev-parse HEAD)" ]' "$WS3"
+check "its databases exist" bash -c '[[ " $0 " == *" shop_front_dev "* ]] && [[ " $0 " == *" shop_front_test "* ]]' "$(dbs)"
+check "status shows it up to date: $(tw_in "$WS3" status 2>&1)" bash -c 'grep -q "apps/shop-front.*up to date" <<< "$0"' "$(tw_in "$WS3" status 2>&1)"
+rc=0; out=$(in_ws "$APP" 'bin/rails db:prepare && bin/rails test && bundle exec rubocop' 2>&1) || rc=$?
+check "its own suite and lint pass as generated (rc $rc: $(tail -5 <<< "$out" | tr '\n' ' '))" \
+  bash -c '[ "$0" -eq 0 ] && grep -qE "^[1-9][0-9]* runs?, .* 0 failures, 0 errors" <<< "$1"' "$rc" "$out"
+rc=0; out=$(tw_in "$WS3" add-app --new shop-front --forge github --owner test-dev 2>&1) || rc=$?
+check "the same name again is refused, the app kept (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "already exists" <<< "$1" && [ -f "$2/Gemfile" ]' "$rc" "$out" "$APP"
+
+# a private ATOM, on GitLab: forge and gem server from WORKSPACE.md
+printf '\n## Forge\n\nURL: https://gitlab.example.test/acme/tools\n\n## Gem servers\n\n- **URL:** <https://gems.example.test/>\n' > "$WORK/declared.md"
+sed -i -e '/^## Forge$/,/^## Repos$/{/^## Repos$/!d}' "$WS3/WORKSPACE.md" && sed -i "/^## Repos\$/{
+r $WORK/declared.md
+N
+}" "$WS3/WORKSPACE.md"
+"${G3[@]}" -c user.name=T -c user.email=t@example.test commit -qam "docs: forge and gem server"
+cp "$APP/Gemfile" "$WORK/shop-front-Gemfile"
+rm -f "$APP/db/schema.rb" # written by the db:prepare above
+reset_calls
+rc=0; out=$(tw_in "$WS3/atoms" add-atom --new stock-levels --forge gitlab --summary "Stock levels" --description "Reads stock levels" 2>&1) || rc=$?
+ATOM=$WS3/atoms/stock_levels; atom_bare=$FORGES/gitlab/gitlab.example.test/acme/tools/stock_levels.git
+check "add-atom --new stock-levels succeeds, named stock_levels as its gem (rc $rc: $(tail -15 <<< "$out"))" bash -c '[ "$0" -eq 0 ] && [ -f "$1/stock_levels.gemspec" ]' "$rc" "$ATOM"
+check "in the forge group WORKSPACE.md names, private" \
+  [ "$(forge_q 'calls.select { |c| c["endpoint"] == "projects" }.map { |c| [c["host"], *c["body"].values_at("name", "visibility")].join(" ") }.join(",")')" = "gitlab.example.test stock_levels private" ]
+check "merge requests need a green pipeline and nobody pushes to release/3" \
+  [ "$(forge_q '[calls.any? { |c| c["body"] && c["body"]["only_allow_merge_if_pipeline_succeeds"] }, calls.select { |c| c["method"] == "POST" && c["endpoint"].end_with?("protected_branches") }.map { |c| c["body"].values_at("name", "push_access_level") }].inspect')" = '[true, [["release/3", 0]]]' ]
+check "with the CI of its forge, publishing to the private gem server" bash -c '
+  [ ! -e "$0/.github" ] && grep -qx "  ATOM_CI_PUBLISH_TARGET: https://gems.example.test/" "$0/.gitlab-ci.yml" &&
+  grep -q "allowed_push_host.*https://gems.example.test.$" "$0/stock_levels.gemspec"' "$ATOM"
+check "its gemspec has the developer, the summary and its page" bash -c '
+  for t in "Test Dev" dev@example.test "Stock levels" "Reads stock levels" https://gitlab.example.test/acme/tools/stock_levels; do grep -qE ".$t." "$0/stock_levels.gemspec" || exit 1; done' "$ATOM"
+check "the forge has its one commit on release/3" [ "$(git --git-dir="$atom_bare" rev-parse release/3)" = "$(git -C "$ATOM" rev-parse HEAD)" ]
+check "it is the submodule atoms/stock_levels, in one umbrella commit" bash -c '
+  [ "$(git -C "$0" config -f .gitmodules submodule.atoms/stock_levels.branch)" = release/3 ] && [ -z "$(git -C "$0" status --porcelain)" ] &&
+  [ "$(git -C "$0" log -1 --format=%s)" = "chore(workspace): add ATOM stock_levels" ]' "$WS3"
+check "no app's Gemfile is touched" cmp -s "$WORK/shop-front-Gemfile" "$APP/Gemfile"
+check "its databases exist" bash -c '[[ " $0 " == *" stock_levels_dev "* ]]' "$(dbs)"
+rc=0; out=$(in_ws "$ATOM" 'bundle install --quiet && (cd test/dummy && bin/rails db:prepare) && bundle exec rake test && rubocop' 2>&1) || rc=$?
+check "its own suite and lint pass as generated (rc $rc: $(tail -5 <<< "$out" | tr '\n' ' '))" \
+  bash -c '[ "$0" -eq 0 ] && grep -qE "^[1-9][0-9]* runs?, .* 0 failures, 0 errors" <<< "$1"' "$rc" "$out"
+
+# a public ATOM, on GitHub
+reset_calls
+rc=0; out=$(tw_in "$WS3" add-atom --new pub_atom --public --owner https://github.com/test-dev 2>&1) || rc=$?
+check "add-atom --new --public: a public repo, published to rubygems.org (rc $rc: $(tail -3 <<< "$out" | tr '\n' ' '))" bash -c '
+  [ "$0" -eq 0 ] && [ "$2" = "pub_atom false" ] && grep -q "publish-target: rubygems$" "$1/.github/workflows/gempush.yml" && grep -q "https://rubygems.org" "$1/pub_atom.gemspec"' \
+  "$rc" "$WS3/atoms/pub_atom" "$(forge_q 'calls.select { |c| c["endpoint"] == "user/repos" }.map { |c| c["body"].values_at("name", "private").join(" ") }.join(",")')"
+check "its merges need every job of the line's workflow" \
+  [ "$(forge_q 'calls.map { |c| c["body"] }.compact.flat_map { |b| b["rules"] || [] }.select { |r| r["type"] == "required_status_checks" }.flat_map { |r| r["parameters"]["required_status_checks"].map { |c| c["context"] } }.sort.inspect')" \
+  = '["atom-ci / Licences", "atom-ci / Lint", "atom-ci / Pins", "atom-ci / Practices", "atom-ci / SBOM", "atom-ci / Security", "atom-ci / Test suite", "atom-ci / Versions"]' ]
+rc=0; out=$(tw_in "$WS3" add-app --new ws-gh --owner https://github.com/test-dev 2>&1) || rc=$?
+check "a name taken on the forge: fails, the app kept out of the Workspace, saying what to do (rc $rc)" bash -c '
+  [ "$0" -eq 1 ] && grep -q "already exists" <<< "$1" && grep -q "remove apps/ws-gh" <<< "$1" && [ -d "$2/apps/ws-gh" ] && ! grep -q ws-gh "$2/.gitmodules"' "$rc" "$out" "$WS3"
+TW_OPTS=()
 
 # ── update ────────────────────────────────────────────────────────────────────
 echo "=== update ==="

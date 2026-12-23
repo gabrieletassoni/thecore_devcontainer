@@ -61,6 +61,8 @@ else
   git ls-files -z --cached --others --exclude-standard | grep -zv '^submodules/' | xargs -0 cp --parents -t "$CTX"
   mkdir -p "$CTX/build"
   [ -f build/thecore-version.txt ] && cp build/thecore-version.txt "$CTX/build/" || echo 0.0.0 > "$CTX/build/thecore-version.txt"
+  # a thecore_generators version not on rubygems.org yet: the gem bin/thecore-generators-gem built
+  cp build/thecore_generators-*.gem "$CTX/build/" 2> /dev/null || true
   echo "building the dev image (Dockerfile.dev)..."
   if ! DOCKER_BUILDKIT=1 "${DOCKER[@]}" build -q -f "$CTX/Dockerfile.dev" -t "$DEV" "$CTX" > "$WORK/dev-build.log" 2>&1; then
     fail "the dev image builds: $(tail -20 "$WORK/dev-build.log")"; finish; exit 1
