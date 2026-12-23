@@ -11,7 +11,9 @@ RUN export DEBIAN_FRONTEND=noninteractive \
     && apt-get update && apt-get -y install --no-install-recommends postgresql-client \
     && apt-get clean -y && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives
 
-# Global gems: rake, the pinned Rails, foreman and rufo.
+# Global gems: rake, the pinned Rails, foreman, rufo, and what `thecore-workspace add-app --new` and
+# `add-atom --new` generate with (spec #76, #92): thecore_generators at the exact version below, with
+# rubocop and rubocop-rails at the versions it names, which autocorrect what it generates.
 #
 # Rails gets a minimum 8.1 patch (`~> 8.1.4` and `>= 8.1.4.1`: the 8.1.4.1
 # security release or a later 8.1.x, never 8.2), so an image never ships a Rails
@@ -19,15 +21,31 @@ RUN export DEBIAN_FRONTEND=noninteractive \
 # release (docs/adr/0003-ruby-and-rails-versions-pinned.md). It gets its own
 # `gem install`: RubyGems refuses --version together with several gem names.
 #
-# RubyGems and Bundler 4.0.20 come from thecore-common. rubocop and ruby-lsp are not global gems:
-# every app and ATOM brings its own through its Gemfile, and the CI line installs its pinned rubocop.
+# thecore_generators' version is bumped here only, with the image, never floating. It comes from
+# rubygems.org; a version not published yet comes from a gem of exactly that version in build/, which
+# bin/thecore-generators-gem builds from a checkout (local and test builds only: the pre-build hook of
+# bin/build-image removes it, so a published image only ever holds the published gem).
+# `version` only gives COPY a source that always exists.
+#
+# RubyGems and Bundler 4.0.20 come from thecore-common. ruby-lsp is not a global gem, and the global
+# rubocop is only the generators': every app and ATOM lints with its own, or the CI line's.
 # /usr/local/bundle is opened to every user (1777) in this same layer: a separate `chmod -R` would
 # copy every gem file into a second layer (~105 MB, #79). Any user, vscode or the host user a
 # Workspace renames it to, can then install gems.
+ARG THECORE_GENERATORS_VERSION=3.24.0
+COPY version build/thecore_generators-*.gem /tmp/thecore-gems/
 RUN gem update rake \
     && gem install rails -v '~> 8.1.4' -v '>= 8.1.4.1' \
     && gem install foreman rufo \
-    && rm -rf /root/.gem /usr/local/bundle/cache/*.gem \
+    && if [ -f "/tmp/thecore-gems/thecore_generators-${THECORE_GENERATORS_VERSION}.gem" ]; then \
+         echo "thecore_generators ${THECORE_GENERATORS_VERSION}: the local gem in build/" \
+         && gem install "/tmp/thecore-gems/thecore_generators-${THECORE_GENERATORS_VERSION}.gem"; \
+       else gem install thecore_generators -v "${THECORE_GENERATORS_VERSION}"; fi \
+    && lint_version() { ruby -e 'gem "thecore_generators", ARGV[0]; require "generators/thecore/repo_files"; \
+         puts Thecore::Generators::RepoFiles.const_get(ARGV[1])' "${THECORE_GENERATORS_VERSION}" "$1"; } \
+    && gem install rubocop -v "$(lint_version RUBOCOP_VERSION)" \
+    && gem install rubocop-rails -v "$(lint_version RUBOCOP_RAILS_VERSION)" \
+    && rm -rf /tmp/thecore-gems /root/.gem /usr/local/bundle/cache/*.gem \
     && chmod -R 1777 /usr/local/bundle
 
 # vscode, the user CI jobs run as, in sudo (passwordless) and docker. Only the Docker CLI is
@@ -57,6 +75,7 @@ ARG THECORE_VERSION
 ARG THECORE_IMAGE_VERSION
 COPY workspace-tool/ /usr/share/thecore/workspace-tool/
 RUN echo "${THECORE_IMAGE_VERSION:-${THECORE_VERSION:-0}.0.0.0-local}" > /usr/share/thecore/workspace-tool/VERSION \
+    && echo "${THECORE_GENERATORS_VERSION}" > /usr/share/thecore/workspace-tool/THECORE_GENERATORS_VERSION \
     && ln -sf /usr/share/thecore/workspace-tool/bin/thecore-workspace /usr/bin/thecore-workspace
 
 USER vscode

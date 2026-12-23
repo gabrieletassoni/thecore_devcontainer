@@ -75,17 +75,30 @@ bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]
 - Sourcing `bin/version.sh` and `bin/docker-push.sh`
 - Pre-build hook invocation (optional third argument, run as a subprocess)
 
-Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/extension-version.sh`.
+Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/extension-version.sh`, which also removes a locally built thecore_generators gem from `build/` (below).
 
 ### Docker Images
 
 - `Dockerfile.dev` builds **on top of** `thecore-common` (not from scratch)
-- `thecore-common` is the full base: everything `thecore-runtime` has, plus the full Ruby image's toolchain and headers, `build-essential`, git, openssh-client, rsync, sudo, wget, unzip, gnupg, procps and the Docker CLI with the buildx and compose plugins from Docker's apt repository: no Docker engine, no containerd (#79). The dev image adds only the global gems (rake, the pinned Rails, foreman, rufo; `/usr/local/bundle` 1777 in the same layer), the `docker` group, `vscode` and the Workspace pieces. It is the ATOM CI line's job image, and CI never runs devcontainer features, so whatever a job needs lives in `thecore-common`. Developer conveniences (lsof, htop, strace, net-tools, psmisc, ncdu, nano, vim-tiny, less, dialog, man-db, jq, zip, iproute2) are in no image: a Workspace devcontainer gets them from the `common-utils` and `apt-packages` features (spec #75). None of the packages the research marked "drop" is in any image (`test/images.sh` checks all of it)
+- `thecore-common` is the full base: everything `thecore-runtime` has, plus the full Ruby image's toolchain and headers, `build-essential`, git, openssh-client, rsync, sudo, wget, unzip, gnupg, procps and the Docker CLI with the buildx and compose plugins from Docker's apt repository: no Docker engine, no containerd (#79). The dev image adds only the global gems (rake, the pinned Rails, foreman, rufo, thecore_generators and the rubocop pair it names; `/usr/local/bundle` 1777 in the same layer), the `docker` group, `vscode` and the Workspace pieces. It is the ATOM CI line's job image, and CI never runs devcontainer features, so whatever a job needs lives in `thecore-common`. Developer conveniences (lsof, htop, strace, net-tools, psmisc, ncdu, nano, vim-tiny, less, dialog, man-db, jq, zip, iproute2) are in no image: a Workspace devcontainer gets them from the `common-utils` and `apt-packages` features (spec #75). None of the packages the research marked "drop" is in any image (`test/images.sh` checks all of it)
 - `Dockerfile.deploy` builds on top of the slim `thecore-runtime`: it has no compiler, so app images build in two stages. `docker/Dockerfile` (the default of `app-compile.sh`) runs `bundle install` and `bundle clean` on `thecore-common` with the deploy image's bundle settings (path `/app/vendor/bundle`, `without development test`, `build.nokogiri --use-system-libraries`) and the `bundle_env` secret mount, then copies `/app` with its bundle onto `thecore`. Its two images are build args (`THECORE_BUILDER_IMAGE`, `THECORE_RUNTIME_IMAGE`, default the `:3` tags) only so the test suites can build on local images. **An app with its own `Dockerfile` must also build in two stages**, `bundle clean` included: a single-stage build that compiles native gems on `thecore` fails
 - `thecore-runtime` carries the runtime libraries of the gems the apps load, `ping`, `poppler-utils`, `imagemagick`, `libvips42`, `smbclient`, `ca-certificates`, `curl` (the deploy compose's default backend healthcheck) and en_US.UTF-8 only. A library an app proves missing is added there (`test/images.sh` boots a fixture app with pg, nokogiri, ruby-vips and tiny_tds on it); its size has a budget in that suite, raised only deliberately
 - The `scripts/` directory is copied into images at `/usr/bin/` (making scripts globally available)
 - The `docker/` directory is copied into images at `/etc/thecore/docker/`
 - Ruby and Rails never float to whatever is current at build time: the `FROM` of both bases names the full Ruby patch, equal to the host apps' `.ruby-version`, and `Dockerfile.dev` installs Rails with a minimum 8.1 patch (`~> 8.1.4, >= 8.1.4.1`: that release or a later 8.1.x, never 8.2). Bump both by hand together with the apps (`docs/adr/0003-ruby-and-rails-versions-pinned.md`, `test/version-pins.sh`).
+
+## thecore_generators in the dev image
+
+`thecore-workspace add-app --new` and `add-atom --new` generate with the thecore_generators the dev image holds, so the same image always generates the same repo (spec #76, #92). `Dockerfile.dev` pins it exactly, `ARG THECORE_GENERATORS_VERSION=X.Y.Z`, the only place the version is written: bump it there, with the image. rubocop and rubocop-rails, which autocorrect what it generates, are installed at the versions that gem itself names.
+
+The gem comes from rubygems.org. A version that is not published yet comes from `build/thecore_generators-X.Y.Z.gem` (gitignored), which the Dockerfile prefers when it is there:
+
+```bash
+bin/thecore-generators-gem ../thecore_generators   # a checkout at the pinned version; needs docker, no Ruby
+docker build -f Dockerfile.dev …                   # or any suite that builds the dev image
+```
+
+The script refuses a checkout of another version, and the pre-build hook of `bin/build-image` removes the file, so an image that gets pushed only ever holds the published gem: **publish thecore_generators X.Y.Z before the push to `release/3` that pins it**, else the build of the dev image fails on `gem install`.
 
 ## Submodules
 

@@ -53,6 +53,8 @@ chmod +x "$WORK/bin/docker"
 CTX=$WORK/ctx; mkdir -p "$CTX"
 git ls-files -co --exclude-standard -z | tar --null -T - -cf - | tar -xf - -C "$CTX"
 mkdir -p "$CTX/build"; echo 0.0.0 > "$CTX/build/thecore-version.txt"
+# A thecore_generators version not on rubygems.org yet: the gem bin/thecore-generators-gem built.
+cp build/thecore_generators-*.gem "$CTX/build/" 2> /dev/null || true
 
 build() { # build NAME DOCKERFILE TAG
   local rc=0
@@ -168,9 +170,16 @@ gems=$(in_image "$DEV" 'gem list --no-versions')
 for g in rake rails foreman rufo; do
   if grep -qx "$g" <<< "$gems"; then ok "global gem $g"; else fail "global gem $g missing"; fi
 done
-for g in rubocop ruby-lsp; do
-  if grep -qx "$g" <<< "$gems"; then fail "global gem $g still installed"; else ok "no global $g"; fi
-done
+if grep -qx ruby-lsp <<< "$gems"; then fail "global gem ruby-lsp still installed"; else ok "no global ruby-lsp"; fi
+# What `thecore-workspace add-app --new`/`add-atom --new` generate with (#92): thecore_generators at
+# the one version Dockerfile.dev pins, and the rubocop pair at the versions that gem names.
+gen_pin=$(sed -n 's/^ARG THECORE_GENERATORS_VERSION=//p' Dockerfile.dev)
+gen=$(in_image "$DEV" 'gem list -e thecore_generators; cat /usr/share/thecore/workspace-tool/THECORE_GENERATORS_VERSION' | tr '\n' ' ')
+if [ "$gen" = "thecore_generators ($gen_pin) $gen_pin " ]; then ok "thecore_generators is exactly $gen_pin"; else fail "thecore_generators: $gen (pinned $gen_pin)"; fi
+lint=$(in_image "$DEV" 'ruby -e '"'"'gem "thecore_generators"; require "generators/thecore/repo_files"
+  f = Thecore::Generators::RepoFiles
+  puts [["rubocop", f::RUBOCOP_VERSION], ["rubocop-rails", f::RUBOCOP_RAILS_VERSION]].all? { |n, v| Gem::Specification.find_all_by_name(n).map { |s| s.version.to_s } == [v] }'"'")
+if [ "$lint" = true ]; then ok "rubocop and rubocop-rails are the versions thecore_generators names"; else fail "rubocop pair: $lint"; fi
 if in_image "$DEV" 'ls /etc/thecore/*.vsix' > /dev/null; then fail "the bundled thecore.vsix is still there"; else ok "no bundled thecore.vsix"; fi
 if in_image "$DEV" 'test -s /etc/thecore/thecore-version.txt' > /dev/null; then ok "the extension version for the motd is kept"
 else fail "/etc/thecore/thecore-version.txt missing"; fi
