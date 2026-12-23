@@ -58,6 +58,7 @@ jobs:
               --title "Release ${DOCKERVERSION}" \
               --latest \
               --notes "Docker images published to Docker Hub:
+          - \`gabrieletassoni/thecore-runtime:${DOCKERVERSION}\`
           - \`gabrieletassoni/thecore-common:${DOCKERVERSION}\`
           - \`gabrieletassoni/vscode-devcontainers-thecore:${DOCKERVERSION}\`
           - \`gabrieletassoni/thecore:${DOCKERVERSION}\`" \

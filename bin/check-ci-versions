@@ -3,10 +3,11 @@
 
 # Fails when this repository drifts from the ATOM CI line (thecore ADR 0011): every compose
 # service whose literal image is one the line pins (an ATOM_CI_*_IMAGE key, matched by image
-# name) must use exactly that image, and Dockerfile.common's `FROM ruby:<version>-…` must use
-# ATOM_CI_RUBY_VERSION. Services the line doesn't pin (port-forward, selenium, ldap, images from
-# ${VARIABLES}) are ignored. When the line pins Trivy (ATOM_CI_TRIVY_VERSION), every workflow step
-# that installs Trivy (aquasecurity/trivy-action or setup-trivy, unless skip-setup-trivy) must set
+# name) must use exactly that image, and the `FROM ruby:<version>-…` of both bases
+# (Dockerfile.common and Dockerfile.runtime) must use ATOM_CI_RUBY_VERSION. Services the line
+# doesn't pin (port-forward, selenium, ldap, images from ${VARIABLES}) are ignored. When the line
+# pins Trivy (ATOM_CI_TRIVY_VERSION), every workflow step that installs Trivy
+# (aquasecurity/trivy-action or setup-trivy, unless skip-setup-trivy) must set
 # `version: v<that version>`; an aquasec/trivy image must be ATOM_CI_TRIVY_IMAGE, digest included.
 # See docs/agents/build-and-release.md.
 #
@@ -90,14 +91,17 @@ if trivy_version
 end
 
 ruby_version = versions['ATOM_CI_RUBY_VERSION']
-dockerfile = File.join(root, 'Dockerfile.common')
-if ruby_version && File.exist?(dockerfile)
+# Both bases: the full one (build, CI, dev) and the slim runtime one (deploy) name the same patch.
+%w[Dockerfile.common Dockerfile.runtime].each do |name|
+  dockerfile = File.join(root, name)
+  next unless ruby_version && File.exist?(dockerfile)
+
   from = File.readlines(dockerfile, chomp: true).find { |l| l.start_with?('FROM ') }.to_s
   image_ruby = from[/\AFROM ruby:(\d+(?:\.\d+)*)/, 1]
-  if image_ruby != ruby_version
-    drifts << "Dockerfile.common: base image #{from.delete_prefix('FROM ')} has Ruby #{image_ruby || 'unknown'}, " \
-              "the ATOM CI line pins ATOM_CI_RUBY_VERSION=#{ruby_version}"
-  end
+  next if image_ruby == ruby_version
+
+  drifts << "#{name}: base image #{from.delete_prefix('FROM ')} has Ruby #{image_ruby || 'unknown'}, " \
+            "the ATOM CI line pins ATOM_CI_RUBY_VERSION=#{ruby_version}"
 end
 
 if drifts.empty?

@@ -76,6 +76,11 @@ RUN apt autoremove -y && apt clean -y \
     # Symlinks to directories stay: a package's doc dir can point at another package's.
     # && rm -rf /usr/share/locale/
 
+# The same RubyGems and Bundler as thecore-runtime, so a bundle built here runs there unchanged
+# (see Dockerfile.dev for why they are pinned, never left to float).
+RUN gem update --system 4.0.20 \
+    && rm -rf /root/.gem /usr/local/bundle/cache/*.gem
+
 ENV LC_ALL=en_US.UTF-8
 ENV LANG=en_US.UTF-8
 ENV LANGUAGE=en_US.UTF-8
