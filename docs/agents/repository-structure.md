@@ -67,9 +67,11 @@ thecore_devcontainer/
 │   ├── host-identity.sh          # initializeCommand of a Workspace devcontainer, on the host: writes HOST_USER/UID/GID/HOME to .devcontainer/.env (#74); canonical copy
 │   └── library-scripts/
 ├── workspace-template/     # The single Workspace template (dev image: /usr/share/thecore/workspace-template/); README says how to add files
-│   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept), CLAUDE.md
+│   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept), CLAUDE.md (imports WORKSPACE.md and the rule pages)
 │   ├── owned/              # created once: WORKSPACE.md, WORKSPACE.compose.yml, WORKSPACE.packages, GLOSSARY.md, docs/adr/, layout folders
 │   └── gitignore.block     # the managed block of the Workspace's .gitignore
+├── workspace-guide/        # The Workspace guide's source (dev image: /usr/share/thecore/workspace-guide/), rendered into a Workspace's docs/guide/ (replaced whole)
+│   └── rules/              # the rule pages, one per rule; the generated CLAUDE.md imports every one (#85)
 ├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host, 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
 ├── test/                   # Shell test suites (see `docs/agents/testing.md`)
 ├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger
