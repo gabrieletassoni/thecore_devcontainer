@@ -61,6 +61,12 @@ RUN useradd -ms /bin/bash vscode \
 # (#74, test/host-identity.sh). The published image itself stays vscode for CI.
 COPY scripts/thecore-host-user.sh /usr/bin/
 
+# The Workspace template and its renderer (spec #75, test/workspace.sh), with
+# the canonical host-side scripts every Workspace devcontainer runs.
+COPY scripts/thecore-workspace-render.sh /usr/bin/
+COPY workspace-template/ /usr/share/thecore/workspace-template/
+COPY .devcontainer/host-identity.sh .devcontainer/heal-stale-containers.sh /usr/share/thecore/workspace-template/generated/.devcontainer/
+
 USER vscode
 
 # The app folder is looked up on every shell (thecore-app-dir.sh): /workspaces/app

@@ -1,0 +1,23 @@
+# {{WORKSPACE_NAME}}
+
+This Workspace's own information, imported by the generated `CLAUDE.md`. It is created once and never overwritten: keep it up to date by hand. In a public Workspace, write public information only.
+
+## Tracker
+
+Where this Workspace's tickets live and how to reach them.
+
+## Forge
+
+The forge that hosts this Workspace's repos, and the account or group they live under.
+
+## Gem servers
+
+The gem servers this Workspace's apps and ATOMs install from and publish to.
+
+## Repos
+
+The host apps, ATOMs and companions of this Workspace, one line each: what each one is.
+
+## Customers
+
+Who uses this Workspace's host apps, and on which Thecore major.
