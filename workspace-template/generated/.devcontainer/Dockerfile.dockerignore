@@ -1,0 +1,4 @@
+# Generated: the derived image's build context is the Workspace, of which it
+# needs only the package list (BuildKit reads <Dockerfile>.dockerignore).
+*
+!WORKSPACE.packages
