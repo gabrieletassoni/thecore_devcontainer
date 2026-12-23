@@ -45,7 +45,6 @@ else
   CTX=$WORK/ctx; mkdir -p "$CTX"
   git ls-files -z --cached --others --exclude-standard | grep -zv '^submodules/' | xargs -0 cp --parents -t "$CTX"
   mkdir -p "$CTX/build"
-  [ -f build/thecore.vsix ] && cp build/thecore.vsix "$CTX/build/" || : > "$CTX/build/thecore.vsix"
   [ -f build/thecore-version.txt ] && cp build/thecore-version.txt "$CTX/build/" || echo 0.0.0 > "$CTX/build/thecore-version.txt"
   echo "building the dev image (Dockerfile.dev)..."
   if ! DOCKER_BUILDKIT=1 "${DOCKER[@]}" build -q -f "$CTX/Dockerfile.dev" --build-arg THECORE_IMAGE_VERSION=3.2099.1.2 \
@@ -70,8 +69,12 @@ tw() { tw_in "$WORK" "$@"; }
 
 # ── lint ──────────────────────────────────────────────────────────────────────
 echo "=== rubocop ==="
+# The dev image has no global rubocop (each repo brings its own): a pinned one,
+# from rubygems.org, in the throwaway container.
+RUBOCOP_VERSION=1.93.0
 rc=0; out=$("${DOCKER[@]}" run --rm -i -v "$REPO/workspace-tool:/tool:ro" -w /tool -e RUBOCOP_CACHE_ROOT=/tmp "$DEV" \
-  rubocop --format simple < /dev/null 2>&1) || rc=$?
+  bash -c "gem install --no-document --silent rubocop -v $RUBOCOP_VERSION > /dev/null && rubocop _${RUBOCOP_VERSION}_ --format simple" \
+  < /dev/null 2>&1) || rc=$?
 check "rubocop is clean on workspace-tool/ (rc $rc: $(grep -E '^[CWEF]:' <<< "$out" | head -5 | tr '\n' ' '))" [ "$rc" -eq 0 ]
 
 # ── help: one command source ──────────────────────────────────────────────────
