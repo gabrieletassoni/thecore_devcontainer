@@ -61,3 +61,12 @@ Two ATOMs, `atom_b` depending on `atom_a "~> 1.0"`, published as 1.0.0 to a priv
 - **Version requirements are kept.** The local checkout must satisfy the app's own requirement (`~> X.Y`); a checkout already bumped past it fails `bundle install` with Bundler's normal message, which is the honest answer.
 - **Paths are relative to the app** (`../../atoms/<atom>` from `apps/<app>`), so the generated lock stays valid wherever the Workspace is mounted.
 - **Seeding the workspace lock from the real one** keeps the rest of the bundle unchanged; without it Bundler would resolve every gem afresh.
+
+## Changes made by the implementation (#89)
+
+`link` (`workspace-tool/lib/thecore_workspace/linked_app.rb`) follows variant (a) with these corrections, each found by `test/workspace-tool.sh`:
+
+- **The `gemfile` setting is an absolute path.** Bundler expands a relative one from the current folder, so `bundle` in a subfolder of the app failed with "Gemfile.workspace not found".
+- **`bundle config set --local version system` goes with it.** Reading `gemfile` in `bundler/setup` (so in `bin/rails`) is new in Bundler 4. An app whose lock says `BUNDLED WITH` an older version makes Bundler restart as that one, and `bin/rails` then silently used the real Gemfile. The setting keeps the image's own Bundler.
+- **The workspace lock is copied from the real one at every link and partial unlink,** not only the first time: an ATOM just unlinked goes back to its committed version instead of the checkout's.
+- **The warning uses `$stderr.puts`,** because `warn` prints nothing under `-W0`.

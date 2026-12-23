@@ -25,6 +25,8 @@ Build order is always: **runtime → common → dev → deploy**. Both bases nam
 
 **Guide consistency check**: `bin/check-workspace-guide`, blocking in CI: every command in the reference and `CLAUDE.md`'s command section, every rule page imported and nothing else from the guide, a by-hand page per skill flow, links and anchors that resolve, no link outside the public allowlist. A new command, rule or skill flow is done only when the guide and the check cover it.
 
+**Linked app**: a host app (or a ticket's worktree of one) that `thecore-workspace link` runs on the Workspace's local checkout of one or more ATOMs instead of the published gems, through an ignored `Gemfile.workspace`; its real `Gemfile` and `Gemfile.lock` never change. `unlink` puts it back.
+
 **Two-stage app build**: an app image compiles its gems on `thecore-common` (stage one: `bundle install` with the deploy image's bundle settings, `bundle clean`) and copies the app with its bundle onto `thecore` (stage two), which has no compiler. `docker/Dockerfile` does it; an app with its own Dockerfile must do the same.
 
 ---

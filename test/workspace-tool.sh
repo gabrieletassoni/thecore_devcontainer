@@ -5,7 +5,7 @@
 # Usage: bash test/workspace-tool.sh
 #   DEV_IMAGE=<tag>  use an already built dev image instead of building Dockerfile.dev
 #   DOCKER="sudo docker" or a plain daemon; without one the suite is skipped.
-# Each later command (#89-#91) adds its own section below.
+# Each command has its own section below.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -81,7 +81,7 @@ check "rubocop is clean on workspace-tool/ (rc $rc: $(grep -E '^[CWEF]:' <<< "$o
 echo "=== help ==="
 rc=0; out=$(tw help 2>&1) || rc=$?
 check "help lists the commands and exits 0 (rc $rc)" [ "$rc" -eq 0 ]
-for c in new add-app add-atom add-companion sync status update db help; do
+for c in new add-app add-atom add-companion sync status update link unlink test db help; do
   check "help lists $c" grep -qE "^  $c( |$)" <<< "$out"
 done
 rc=0; no_args=$(tw 2>&1) || rc=$?
@@ -154,7 +154,7 @@ while IFS= read -r line; do
   check "CLAUDE.md documents $c with help's intent" bash -c 'grep -qF "thecore-workspace $1" <<< "$0" && grep -qF "$2" <<< "$0"' "$section" "$c" "$intent"
 done < <(tw help | grep -E '^  [a-z]')
 check "CLAUDE.md says which skill flows use the commands" grep -q '/implement' <<< "$section"
-for c in new add-app add-atom add-companion sync status update db help; do
+for c in new add-app add-atom add-companion sync status update link unlink test db help; do
   check "help $c's skill flows line is in CLAUDE.md" \
     bash -c 'f=$(sed -n "s/^Skill flows: //p" <<< "$1"); [ -n "$f" ] && grep -qF "$f" <<< "$0"' "$section" "$(tw help "$c")"
 done
@@ -494,6 +494,200 @@ check "in a fresh clone (detached submodules) sync moves them onto their tracked
   [ "$0" -eq 0 ] && [ "$(git -C "$1/apps/shop-app" symbolic-ref --short HEAD)" = release/3 ] &&
   [ "$(git -C "$1" rev-parse HEAD:apps/shop-app)" = "$2" ]' "$rc" "$WORK/ws-clone" "$(remote_tip shop-app release/3)"
 TW_OPTS=()
+
+# ── link, unlink, test, linked status (#89) ───────────────────────────────────
+echo "=== link, unlink, test ==="
+# Two ATOMs, atom_b depending on atom_a, published as 1.0.0 on a private-style
+# gem server (a file:// index) and checked out in atoms/ as 1.0.1. Three apps:
+# shop names only atom_b (atom_a comes with it), crm both (atom_b in a file its
+# Gemfile evaluates), blog neither, and its suite fails.
+# One long-running container of the dev image stands in for the Workspace's
+# devcontainer: installed gems last from one command to the next.
+# shellcheck source=test/fixtures/rails-app.sh
+. test/fixtures/rails-app.sh
+LK=tw-tool-link-$$; CONTAINERS+=("$LK")
+"${DOCKER[@]}" run -d --name "$LK" --network "$NET" --user "$(id -u):$(id -g)" -v "$WORK:$WORK" -e HOME=/tmp/home \
+  -e BUNDLE_APP_CONFIG=.bundle -e PGHOST=db -e PGUSER=postgres "${GIT_ID[@]}" -e DB_LOG="$WORK/db.log" -e ATOM_LOG="$WORK/atoms.log" \
+  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=protocol.file.allow -e GIT_CONFIG_VALUE_0=always "$DEV" sleep infinity > /dev/null
+in_dev() { local dir=$1; shift; "${DOCKER[@]}" exec -i -w "$dir" "$LK" bash -c "$1" < /dev/null; }  # in_dev <dir> '<command>'
+in_dev / 'mkdir -p $HOME'
+
+check "the dev image's Bundler is 4, whose bin/rails reads the local gemfile setting (else build it on a current thecore-common)" \
+  bash -c '[[ "$0" =~ (^| )4\. ]]' "$(in_dev / 'bundle --version')"
+GEMS=$WORK/gemserver; mkdir -p "$GEMS/gems"
+link_atom() { # link_atom <gem> <Module> <dependency or ''>: files in the current folder
+  mkdir -p "lib" test
+  printf 'module %s\n  ORIGIN = "local"\nend\n' "$2" > "lib/$1.rb"
+  [ -z "$3" ] || printf 'require "%s"\n%s' "$3" "$(cat "lib/$1.rb")" > "lib/$1.rb"
+  echo 1.0.1 > VERSION
+  { echo "Gem::Specification.new do |s|"; echo "  s.name = \"$1\"; s.version = File.read(File.join(__dir__, \"VERSION\")).strip"
+    echo '  s.summary = "A fixture ATOM"; s.authors = ["Fixture"]; s.files = Dir.chdir(__dir__) { Dir["lib/**/*", "VERSION"] }'
+    [ -z "$3" ] || echo "  s.add_dependency \"$3\", \"~> 1.0\""; echo end; } > "$1.gemspec"
+  printf 'require "rake/testtask"\nRake::TestTask.new { |t| t.libs << "test"; t.pattern = "test/*_test.rb" }\n' > Rakefile
+  printf 'Gemfile.lock\nlog/\ntmp/\n' > .gitignore
+}
+atom_a_files() {
+  link_atom atom_a AtomA ''
+  printf 'source "https://rubygems.org"\ngemspec\ngem "rake"\ngem "minitest", "~> 5.20"\n' > Gemfile
+  printf 'require "minitest/autorun"\nrequire "atom_a"\nclass ATest < Minitest::Test\n  def test_origin = assert_equal("local", AtomA::ORIGIN)\nend\n' > test/a_test.rb
+}
+atom_b_files() {
+  link_atom atom_b AtomB atom_a
+  printf 'source "https://rubygems.org"\ngemspec\ngem "rails", "~> 8.1.4"\ngem "pg"\ngem "minitest", "~> 5.20"\nsource "file://%s" do\n  gem "atom_a"\nend\n' "$GEMS" > Gemfile
+  rails_app test/dummy ../../../Gemfile
+  echo "run Rails.application" > test/dummy/config.ru # Rails.root, whatever the current folder
+  mv test/dummy/test/db_test.rb test/db_test.rb; rm -r test/dummy/test
+  printf 'ENV["RAILS_ENV"] ||= "test"\nrequire_relative "dummy/config/environment"\nrequire "rails/test_help"\n' > test/test_helper.rb
+}
+host_app() { # host_app: a host app in the current folder, its test logging where its ATOMs come from
+  rails_app . ../Gemfile
+  printf 'log/\ntmp/\n' > .gitignore
+  cat > test/atoms_test.rb <<'RUBY'
+require_relative "test_helper"
+class AtomsTest < ActiveSupport::TestCase
+  test "logs the ATOMs it runs on" do
+    app = Rails.root.basename.to_s
+    origins = %w[AtomA AtomB].map { |atom| Object.const_defined?(atom) ? Object.const_get(atom)::ORIGIN : "none" }
+    File.open(ENV.fetch("ATOM_LOG"), "a") { |f| f.puts "#{app} #{origins.join(' ')}" }
+    refute_equal ENV.fetch("BREAK", "blog"), app, "this suite fails on purpose"
+  end
+end
+RUBY
+}
+GEMFILE_HEAD='source "https://rubygems.org"\ngem "rails", "~> 8.1.4"\ngem "pg"\ngem "minitest", "~> 5.20"\n'
+shop_files() { host_app; printf "$GEMFILE_HEAD"'source "file://%s" do\n  gem "atom_b", "~> 1.0"\nend\n' "$GEMS" > Gemfile; }
+crm2_files() {
+  host_app; printf "$GEMFILE_HEAD"'group :development, :test do\n  gem "atom_a",\n      "~> 1.0", source: "file://%s"\nend\neval_gemfile "Gemfile.atoms"\n' "$GEMS" > Gemfile
+  printf 'source "file://%s" do\n  gem "atom_b",\n      "~> 1.0", require: "atom_b"\nend\n' "$GEMS" > Gemfile.atoms
+}
+blog_files() { host_app; printf "$GEMFILE_HEAD" > Gemfile; }
+fixture atom-a release/3 atom_a_files; fixture atom-b release/3 atom_b_files   # folder and gem names differ
+in_dev "$WORK" "for a in a b; do rm -rf /tmp/pub; cp -r src/atom-\$a /tmp/pub; cd /tmp/pub; echo 1.0.0 > VERSION
+  sed -i 's/\"local\"/\"published\"/' lib/*.rb; gem build -q -o $GEMS/gems/atom_\$a-1.0.0.gem atom_\$a.gemspec > /dev/null; cd $WORK; done
+  gem generate_index -q -d $GEMS > /dev/null" > "$WORK/gems.log" 2>&1 || true
+# link_app <app> <files function>: an app fixture with its Gemfile.lock committed
+link_app() {
+  mkdir -p "$WORK/src/$1" && (cd "$WORK/src/$1" && "$2")
+  in_dev "$WORK/src/$1" 'bundle install --prefer-local --quiet' >> "$WORK/gems.log" 2>&1 || fail "$1's fixture bundle: $(tail -5 "$WORK/gems.log")"
+  fixture "$1" release/3 true
+}
+link_app shop shop_files; link_app blog blog_files
+# crm2's lock was written by an older Bundler, as many apps' are: Bundler restarts
+# as that version, whose bin/rails ignores the local gemfile setting
+link_app crm2 crm2_files
+sed -i '/^BUNDLED WITH/{n;s/[0-9.]*$/2.6.9/}' "$WORK/src/crm2/Gemfile.lock"
+"${HG[@]}" -C "$WORK/src/crm2" commit -qam "older Bundler" && "${HG[@]}" -C "$WORK/src/crm2" push -q "$REMOTES/crm2.git" release/3
+
+tw new ws-link > /dev/null
+WS3=$WORK/ws-link
+for a in shop crm2 blog; do "${HG[@]}" -C "$WS3" submodule add -q -b release/3 "$REMOTES/$a.git" "apps/$a"; done
+for a in atom-a atom-b; do "${HG[@]}" -C "$WS3" submodule add -q -b release/3 "$REMOTES/$a.git" "atoms/$a"; done
+"${HG[@]}" -C "$WS3" commit -qm "apps and ATOMs"
+tool() { in_dev "$WS3" "$1 thecore-workspace ${*:2} 2>&1"; }           # tool '<env>' <args>
+real_sums() { (cd "$WS3/apps" && sha256sum shop/Gemfile* crm2/Gemfile* blog/Gemfile* | grep -v Gemfile.workspace); }
+versions() { in_dev "$WS3/apps/$1" 'bundle list 2> /dev/null' | sed -nE 's/^ *\* (atom_[ab]) \(([0-9.]+).*/\1 \2/p' | tr '\n' ' '; }
+clean() { [ -z "$(git -C "$WS3" status --porcelain --ignore-submodules=none)" ]; }
+unlinked_files() { [ ! -e "$WS3/apps/$1/Gemfile.workspace" ] && [ ! -e "$WS3/apps/$1/Gemfile.workspace.lock" ] && ! grep -qsE "GEMFILE|VERSION" "$WS3/apps/$1/.bundle/config"; }
+SUMS=$(real_sums)
+check "the fixture apps start on the published ATOMs ($(versions shop))" [ "$(versions shop)" = "atom_a 1.0.0 atom_b 1.0.0 " ]
+rc=0; out=$(tool '' status --offline) || rc=$?
+check "with nothing linked status says so (rc $rc)" bash -c '[ "$0" -eq 0 ] && grep -q "No app is linked" <<< "$1" && ! grep -q "linked:" <<< "$1"' "$rc" "$out"
+
+rc=0; out=$(tool '' link) || rc=$?
+check "link with no ATOM is a usage error (rc $rc)" bash -c '[ "$0" -eq 2 ] && grep -qi usage <<< "$1"' "$rc" "$out"
+rc=0; out=$(tool '' link no_such_atom) || rc=$?
+check "an ATOM not in the Workspace is refused by name (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q no_such_atom <<< "$1"' "$rc" "$out"
+rc=0; out=$(tool '' link atom_b --app no-such-app) || rc=$?
+check "so is a missing app (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q no-such-app <<< "$1"' "$rc" "$out"
+
+# direct, one app
+rc=0; out=$(tool '' link atom_b --app shop) || rc=$?
+check "link atom_b --app shop succeeds (rc $rc: $(tail -3 <<< "$out" | tr '\n' ' '))" [ "$rc" -eq 0 ]
+check "shop resolves atom_b from atoms/, its dependency atom_a stays published ($(versions shop))" [ "$(versions shop)" = "atom_a 1.0.0 atom_b 1.0.1 " ]
+check "crm2, not named, stays published" bash -c '[ "$0" = "atom_a 1.0.0 atom_b 1.0.0 " ]' "$(versions crm2)"
+check "the real Gemfile and Gemfile.lock are unchanged" [ "$(real_sums)" = "$SUMS" ]
+check "git sees nothing of the link, in the app or the umbrella" clean
+for c in 'bundle list' 'bundle exec rails version' 'bin/rails runner 1' 'bin/rails test'; do
+  err=$(in_dev "$WS3/apps/shop" "BREAK= $c 2>&1 > /dev/null") || true
+  check "$c warns on stderr, naming the linked ATOM" bash -c 'grep -q "LINKED to local ATOMs: atom_b (" <<< "$0"' "$err"
+done
+check "it warns from a folder inside the app too, RUBYOPT=-W0 or not" \
+  bash -c 'grep -q LINKED <<< "$0"' "$(in_dev "$WS3/apps/shop/config" 'RUBYOPT=-W0 bundle list 2>&1 > /dev/null')"
+prompt() { "${DOCKER[@]}" run --rm -v "$WORK:$WORK:ro" -w "$1" "$DEV" bash -ic 'printf "%s" "${PS1@P}"' < /dev/null 2> /dev/null; }
+check "the prompt shows linked in the linked app and its folders" \
+  bash -c 'grep -q linked <<< "$0" && grep -q linked <<< "$1"' "$(prompt "$WS3/apps/shop")" "$(prompt "$WS3/apps/shop/config")"
+check "and nowhere else" bash -c '[ -n "$0" ] && ! grep -q linked <<< "$0$1"' "$(prompt "$WS3/apps/crm2")" "$(prompt "$WS3")"
+out=$(tool '' status --offline)
+check "status lists shop's links ($(grep apps/shop <<< "$out"))" grep -qE '^apps/shop .*linked: atom_b$' <<< "$out"
+check "and none for the others" bash -c '[ "$(grep -c "linked:" <<< "$0")" = 1 ]' "$out"
+
+check "bin/rails in crm2 will run linked too, whatever Bundler wrote its lock" bash -c '
+  grep -q LINKED <<< "$0"' "$(tool '' link atom_b --app crm2 > /dev/null; in_dev "$WS3/apps/crm2" 'bin/rails runner "\$stderr.puts AtomB::ORIGIN" 2>&1'; tool '' unlink atom_b --app crm2 > /dev/null)"
+
+# transitive, every app that uses it, by folder name; adds to the existing links
+rc=0; out=$(tool '' link atom-a) || rc=$?
+check "link atom-a links every app that uses it, crm2 directly and shop only through atom_b (rc $rc: $(tail -3 <<< "$out" | tr '\n' ' '))" \
+  bash -c '[ "$0" = 0 ] && [ "$1" = "atom_a 1.0.1 atom_b 1.0.1 " ] && [ "$2" = "atom_a 1.0.1 atom_b 1.0.0 " ]' "$rc" "$(versions shop)" "$(versions crm2)"
+check "blog, which does not use it, is not linked" unlinked_files blog
+rc=0; tool '' unlink atom_b > /dev/null || rc=$?
+check "unlink atom_b keeps shop's other link ($(versions shop))" bash -c '[ "$0" = 0 ] && [ "$1" = "atom_a 1.0.1 atom_b 1.0.0 " ]' "$rc" "$(versions shop)"
+
+# several together, and test <atom>
+rc=0; out=$(tool '' link atom_a atom_b) || rc=$?
+check "link atom_a atom_b links both in every app using them (rc $rc)" \
+  bash -c '[ "$0" = 0 ] && [ "$1$2" = "atom_a 1.0.1 atom_b 1.0.1 atom_a 1.0.1 atom_b 1.0.1 " ]' "$rc" "$(versions shop)" "$(versions crm2)"
+rm -f "$WORK/db.log" "$WORK/atoms.log"
+rc=0; out=$(tool 'DATABASE_URL=postgres://nowhere/x' test atom_b) || rc=$?
+summary=$(sed -n '/=== Summary/,$p' <<< "$out")
+check "test atom_b passes (rc $rc: $(grep -m3 Error <<< "$out"; tail -5 <<< "$out" | tr '\n' ' '))" [ "$rc" -eq 0 ]
+check "its summary has one line for the ATOM and each linked app, nothing else" \
+  [ "$(sed 1d <<< "$summary" | tr -s ' ')" = "atoms/atom-b passed
+apps/crm2 passed
+apps/shop passed" ]
+check "the apps' suites ran on the local ATOMs" [ "$(sort "$WORK/atoms.log")" = "crm2 local local
+shop local local" ]
+check "every suite ran on its _test database ($(sort -u "$WORK/db.log" | tr '\n' ' '))" [ "$(sort -u "$WORK/db.log")" = "atom_b_test
+crm2_test
+shop_test" ]
+rc=0; out=$(tool 'BREAK=shop' test atom-b) || rc=$?
+check "test atom-b with a failing linked app: exit 1, every suite still run, the summary naming it (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -qE "^apps/shop +FAILED \(bundle exec bin/rails test: exit 1\)" <<< "$1" && grep -qE "^apps/crm2 +passed" <<< "$1" && grep -q "failed: apps/shop$" <<< "$1"' "$rc" "$out"
+rc=0; out=$(tool '' test) || rc=$?
+check "test with neither an ATOM nor --all is a usage error (rc $rc)" [ "$rc" -eq 2 ]
+
+# a checkout the app's requirement does not allow
+echo 2.0.0 > "$WS3/atoms/atom-b/VERSION"
+before=$(cat "$WS3/apps/shop/Gemfile.workspace" "$WS3/apps/shop/Gemfile.workspace.lock"); tool '' unlink atom_b --app crm2 > /dev/null || true
+rc=0; out=$(tool '' link atom_b --app shop --app crm2) || rc=$?
+check "a checkout outside the app's requirement: link fails naming the apps, with Bundler's message (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -q "bundle install failed in apps/shop" <<< "$1" && grep -q "bundle install failed in apps/crm2" <<< "$1" && grep -q "~> 1.0" <<< "$1"' "$rc" "$out"
+check "and leaves them as they were" bash -c '[ "$0" = "$1" ] && ! grep -q "atom_b" "$2"' "$before" \
+  "$(cat "$WS3/apps/shop/Gemfile.workspace" "$WS3/apps/shop/Gemfile.workspace.lock")" "$WS3/apps/crm2/Gemfile.workspace"
+git -C "$WS3/atoms/atom-b" checkout -q VERSION
+
+# a ticket's worktree of an app
+"${HG[@]}" -C "$WS3/apps/shop" worktree add -q ../../worktrees/shop-7 -b ticket-7
+rc=0; tool '' link atom_b --app worktrees/shop-7 > /dev/null || rc=$?
+out=$(tool '' status --offline)
+check "link --app worktrees/shop-7 links a worktree, status lists it, git sees nothing (rc $rc)" bash -c '
+  [ "$0" -eq 0 ] && grep -qE "^worktrees/shop-7 .*linked: atom_b$" <<< "$1" && [ -z "$(git -C "$2" status --porcelain)" ]' "$rc" "$out" "$WS3/worktrees/shop-7"
+
+# test --all
+rc=0; out=$(tool '' test --all) || rc=$?
+check "test --all runs every ATOM and app and fails naming the failing one (rc $rc)" bash -c '
+  [ "$0" -eq 1 ] && [ "$(sed -n "/=== Summary/,\$p" <<< "$1" | sed -n "2,6p" | awk "{print \$1, \$2}" | tr "\n" ";")" = "atoms/atom-a passed;atoms/atom-b passed;apps/blog FAILED;apps/crm2 passed;apps/shop passed;" ] &&
+  grep -q "failed: apps/blog$" <<< "$1"' "$rc" "$out"
+
+# unlink
+rc=0; out=$(tool '' unlink atom_a atom_b) || rc=$?
+check "unlink atom_a atom_b succeeds in every linked app (rc $rc: $out)" [ "$rc" -eq 0 ]
+for a in apps/shop apps/crm2 worktrees/shop-7; do check "$a has no Gemfile.workspace, lock or gemfile setting left" unlinked_files "../$a"; done
+check "the apps are on the published gems again" bash -c '[ "$0$1" = "atom_a 1.0.0 atom_b 1.0.0 atom_a 1.0.0 atom_b 1.0.0 " ]' "$(versions shop)" "$(versions crm2)"
+check "no warning is left" bash -c '! grep -q LINKED <<< "$0"' "$(in_dev "$WS3/apps/shop" 'bin/rails runner 1 2>&1')"
+check "after all of it the real Gemfile and Gemfile.lock are byte-identical and git is clean" bash -c '[ "$0" = "$1" ] && [ -z "$2" ]' \
+  "$(real_sums)" "$SUMS" "$(git -C "$WS3" status --porcelain --ignore-submodules=none)"
+rc=0; out=$(tool '' unlink atom_a) || rc=$?
+check "unlinking what is not linked says so, exit 0 (rc $rc)" bash -c '[ "$0" -eq 0 ] && grep -q "nothing to unlink" <<< "$1"' "$rc" "$out"
 
 # ── update ────────────────────────────────────────────────────────────────────
 echo "=== update ==="
