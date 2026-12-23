@@ -4,18 +4,20 @@
 # Usage: thecore-workspace-render.sh <target folder> <workspace name> <thecore major>
 #
 # - Always rewrites the generated parts: the template's generated/ files, the
-#   folders in MANAGED_DIRS replaced whole (keeping KEEP, per-host files), and
-#   the managed block of .gitignore.
+#   Workspace guide (docs/guide/), the folders in MANAGED_DIRS replaced whole
+#   (keeping KEEP, per-host files), and the managed block of .gitignore.
 # - Creates the Workspace-owned parts (the template's owned/ files) once, and
 #   never overwrites them.
 # - Asks nothing, reads no other input. Rendering twice changes nothing.
 # The template is $THECORE_WORKSPACE_TEMPLATE, else ../workspace-template next
 # to this script (a thecore_devcontainer checkout), else the dev image's
-# /usr/share/thecore/workspace-template. Its README says how to add files.
+# /usr/share/thecore/workspace-template. The guide is $THECORE_WORKSPACE_GUIDE,
+# else the workspace-guide folder next to the template. The template's README
+# says how to add files.
 # Tested by test/workspace.sh.
 
 # Generated folders replaced whole at every render.
-MANAGED_DIRS=(.devcontainer)
+MANAGED_DIRS=(.devcontainer docs/guide)
 # Files inside them that belong to the host and survive a render.
 KEEP=(.devcontainer/.env)
 BEGIN_MARK='# BEGIN thecore-workspace'
@@ -37,6 +39,8 @@ if [ -z "$template" ]; then
 fi
 [ -d "$template/generated" ] && [ -d "$template/owned" ] && [ -f "$template/gitignore.block" ] \
   || die "no Workspace template at $template"
+guide=${THECORE_WORKSPACE_GUIDE:-$template/../workspace-guide}
+[ -d "$guide/rules" ] || die "no Workspace guide at $guide"
 
 subst() { sed -e "s/{{WORKSPACE_NAME}}/$name/g" -e "s/{{THECORE_MAJOR}}/$major/g" "$1"; }
 
@@ -64,6 +68,10 @@ for dir in "${MANAGED_DIRS[@]}"; do
 done
 (cd "$template/generated" && find . -type f -print0) | while IFS= read -r -d '' rel; do
   put "$template/generated/$rel" "$target/${rel#./}"
+done
+# The Workspace guide, whose rule pages CLAUDE.md imports.
+(cd "$guide" && find . -type f -print0) | while IFS= read -r -d '' rel; do
+  put "$guide/$rel" "$target/docs/guide/${rel#./}"
 done
 
 # Workspace-owned: created once.
