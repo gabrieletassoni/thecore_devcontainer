@@ -15,7 +15,9 @@
 # else the workspace-guide folder next to the template. The template's README
 # says how to add files.
 # CLAUDE.md's command section (between COMMANDS_BEGIN and COMMANDS_END) is
-# filled with `thecore-workspace help --markdown`, the tool's command source:
+# filled with `thecore-workspace help --markdown`, and the guide's reference page
+# (REFERENCE_PAGE, between REFERENCE_BEGIN and REFERENCE_END) with
+# `thecore-workspace help --reference`, both from the tool's command source:
 # $THECORE_WORKSPACE_TOOL, else ../workspace-tool/bin/thecore-workspace next to
 # this script (a checkout), else thecore-workspace on PATH (the dev image).
 # With THECORE_WORKSPACE_MANIFEST=<file>, the generated files (paths relative to
@@ -30,6 +32,10 @@ BEGIN_MARK='# BEGIN thecore-workspace'
 END_MARK='# END thecore-workspace'
 COMMANDS_BEGIN='<!-- BEGIN thecore-workspace commands'
 COMMANDS_END='<!-- END thecore-workspace commands'
+# The guide's command reference page and its generated section.
+REFERENCE_PAGE=docs/guide/reference/README.md
+REFERENCE_BEGIN='<!-- BEGIN thecore-workspace reference'
+REFERENCE_END='<!-- END thecore-workspace reference'
 
 die() { echo "thecore-workspace-render.sh: $*" >&2; exit 1; }
 usage() { echo "usage: thecore-workspace-render.sh <target folder> <workspace name> <thecore major>" >&2; exit 2; }
@@ -55,6 +61,7 @@ if [ -z "$tool" ]; then
   [ -x "$tool" ] || tool=$(command -v thecore-workspace) || die "thecore-workspace not found (it fills CLAUDE.md's command section)"
 fi
 commands=$("$tool" help --markdown) || die "$tool help --markdown failed"
+reference=$("$tool" help --reference) || die "$tool help --reference failed"
 
 subst() { sed -e "s/{{WORKSPACE_NAME}}/$name/g" -e "s/{{THECORE_MAJOR}}/$major/g" "$1"; }
 
@@ -64,6 +71,21 @@ put() {
   subst "$1" > "$2.render.$$"
   chmod "$(stat -c %a "$1")" "$2.render.$$"
   mv -f "$2.render.$$" "$2"
+}
+
+# Replaces the lines between the line starting with $2 and the one starting with
+# $3 in file $1 (markers kept) with text $4; a file without the markers is left alone.
+fill() {
+  grep -q "^$2" "$1" 2> /dev/null || return 0
+  printf '%s\n' "$4" > "$1.body.$$"
+  awk -v begin="$2" -v end="$3" -v body="$1.body.$$" '
+    index($0, begin) == 1 { print; while ((getline line < body) > 0) print line; skip = 1; next }
+    skip && index($0, end) == 1 { skip = 0 }
+    skip { next }
+    { print }
+  ' "$1" > "$1.render.$$"
+  rm -f "$1.body.$$"
+  mv -f "$1.render.$$" "$1"
 }
 
 mkdir -p "$target"
@@ -84,22 +106,13 @@ done
   put "$template/generated/$rel" "$target/${rel#./}"
 done
 # CLAUDE.md's command section, from the tool's command source.
-claude=$target/CLAUDE.md
-if grep -q "^$COMMANDS_BEGIN" "$claude" 2> /dev/null; then
-  printf '%s\n' "$commands" > "$claude.commands.$$"
-  awk -v begin="$COMMANDS_BEGIN" -v end="$COMMANDS_END" -v body="$claude.commands.$$" '
-    index($0, begin) == 1 { print; while ((getline line < body) > 0) print line; skip = 1; next }
-    skip && index($0, end) == 1 { skip = 0 }
-    skip { next }
-    { print }
-  ' "$claude" > "$claude.render.$$"
-  rm -f "$claude.commands.$$"
-  mv -f "$claude.render.$$" "$claude"
-fi
+fill "$target/CLAUDE.md" "$COMMANDS_BEGIN" "$COMMANDS_END" "$commands"
 # The Workspace guide, whose rule pages CLAUDE.md imports.
 (cd "$guide" && find . -type f -print0) | while IFS= read -r -d '' rel; do
   put "$guide/$rel" "$target/docs/guide/${rel#./}"
 done
+# Its command reference, from the same command source.
+fill "$target/$REFERENCE_PAGE" "$REFERENCE_BEGIN" "$REFERENCE_END" "$reference"
 
 # Workspace-owned: created once.
 (cd "$template/owned" && find . -type f -print0) | while IFS= read -r -d '' rel; do
