@@ -335,6 +335,14 @@ check "db runs with no port published on the host ($db_ports)" bash -c '[ -n "$0
 
 dbs() { inside 'psql -X -tA -d postgres -c "select datname from pg_database order by 1"' | grep -E '_(dev|test)(_[0-9]+)?$' | tr '\n' ' '; }
 has_db() { grep -qw -- "$1" <<< " $(dbs) "; }
+# Each app's own .bundle/config is Bundler's local config, in scripts and in
+# terminals (#88: add-app/add-atom write the path there, #89 the linked Gemfile).
+mkdir -p "$WS/apps/crm/.bundle" && printf 'BUNDLE_JOBS: "7"\n' > "$WS/apps/crm/.bundle/config"
+check "Bundler reads an app's own .bundle/config in a script" \
+  bash -c 'grep -q "\"7\"" <<< "$0"' "$(inside 'cd apps/crm && bundle config get jobs')"
+check "and in an interactive terminal (after the dev image's .bashrc)" \
+  bash -c 'grep -q "\"7\"" <<< "$0"' "$(inside 'cd apps/crm && bash -ic "bundle config get jobs" 2> /dev/null')"
+rm -rf "$WS/apps/crm/.bundle"
 # the gems: rails from the dev image, pg from rubygems.org; installed in the
 # image's GEM_HOME, not the dev image user's bundle path
 BS=BUNDLE_PATH__SYSTEM=true
