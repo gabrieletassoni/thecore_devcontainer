@@ -1,5 +1,7 @@
 #!/bin/bash -e
 
+# Order matters: dev builds on common, deploy on runtime.
+bin/build-runtime
 bin/build-common
 bin/build-for-dev
 bin/build-for-deploy

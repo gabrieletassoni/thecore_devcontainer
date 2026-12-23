@@ -27,7 +27,7 @@ YAML
 # The line before it pinned Trivy: its Trivy keys are absent.
 grep -v TRIVY "$WORK/versions.yml" > "$WORK/versions-no-trivy.yml"
 
-# A tree shaped like this repository: deploy compose, devcontainer compose, Dockerfile.common.
+# A tree shaped like this repository: deploy compose, devcontainer compose, both base Dockerfiles.
 make_tree() {
   local dir="$WORK/$1"
   mkdir -p "$dir/docker" "$dir/.devcontainer"
@@ -54,6 +54,7 @@ services:
       context: ..
 YAML
   printf 'ARG X\nFROM ruby:3.3.14-bookworm\n' > "$dir/Dockerfile.common"
+  printf '# the slim base\nFROM ruby:3.3.14-slim-bookworm\n' > "$dir/Dockerfile.runtime"
   # The nightly Trivy gate: the action installs the Trivy release given as `version`.
   mkdir -p "$dir/.github/workflows"
   cat > "$dir/.github/workflows/trivy.yml" <<'YAML'
@@ -117,6 +118,13 @@ sed -i 's/ruby:3.3.14-bookworm/ruby:3.3.10-bookworm/' "$tree/Dockerfile.common"
 run_check "$tree"
 expect_drift "a different Ruby in Dockerfile.common fails naming both versions" \
   "Dockerfile.common" "3.3.10" "3.3.14" "ATOM_CI_RUBY_VERSION"
+
+echo "Ruby drift in the runtime base"
+tree=$(make_tree runtime-drift)
+sed -i 's/ruby:3.3.14-slim-bookworm/ruby:3.3.12-slim-bookworm/' "$tree/Dockerfile.runtime"
+run_check "$tree"
+expect_drift "a different Ruby in Dockerfile.runtime fails naming both versions" \
+  "Dockerfile.runtime" "3.3.12" "3.3.14" "ATOM_CI_RUBY_VERSION"
 
 echo "Services the line doesn't pin"
 tree=$(make_tree unpinned)

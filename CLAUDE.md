@@ -15,12 +15,12 @@ Only after completing this sequence should any code be written.
 
 ## Project Overview
 
-This repository builds and publishes the three Docker images (`gabrieletassoni/thecore-common`, `gabrieletassoni/vscode-devcontainers-thecore`, `gabrieletassoni/thecore`) that provide a standardized development and deployment environment for **Thecore**-based Ruby on Rails applications. It does **not** contain a Rails application itself — it is infrastructure/tooling. GitHub Actions builds and pushes all three on every push to `release/3`.
+This repository builds and publishes the four Docker images (`gabrieletassoni/thecore-runtime`, `gabrieletassoni/thecore-common`, `gabrieletassoni/vscode-devcontainers-thecore`, `gabrieletassoni/thecore`) that provide a standardized development and deployment environment for **Thecore**-based Ruby on Rails applications. It does **not** contain a Rails application itself — it is infrastructure/tooling. GitHub Actions builds and pushes all four, runtime first, on every push to `release/3`.
 
 ## Where things are
 
-- `bin/` — build orchestration: `bin/build` runs all three builds; `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` owns tagging, `DOCKERUSER` and push
-- `Dockerfile.common` / `Dockerfile.dev` / `Dockerfile.deploy` — the three images (dev and deploy build on top of common)
+- `bin/` — build orchestration: `bin/build` runs the four builds (runtime, common, dev, deploy); `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` owns tagging, `DOCKERUSER` and push
+- `Dockerfile.runtime` / `Dockerfile.common` / `Dockerfile.dev` / `Dockerfile.deploy` — the four images: the slim runtime base, the full base (build, CI, dev), the dev image on common, the deploy image on runtime
 - `docker/` — production compose files, entrypoints, `puma-workers.sh`, `installation-secrets.sh`, `memory-budget.sh` (copied into images at `/etc/thecore/docker/`)
 - `scripts/` — utility scripts copied into images at `/usr/bin/` (`docker-deploy.sh`, `gem-compile.sh`, …)
 - `.devcontainer/` — this repo's own devcontainer, incl. the canonical `heal-stale-containers.sh` and `docker-socket-gid.sh`
@@ -31,7 +31,7 @@ This repository builds and publishes the three Docker images (`gabrieletassoni/t
 
 | Topic | File |
 | --- | --- |
-| The three images, full annotated file tree | `docs/agents/repository-structure.md` |
+| The four images, full annotated file tree | `docs/agents/repository-structure.md` |
 | Versioning, building images, new major version, CI/CD, build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
 | Production compose stack, runtime env vars, `SECRET_KEY_BASE`/`ADMIN_PASSWORD`, `docker-deploy.sh` | `docs/agents/production-and-deploy.md` |
 | Dev image shell setup, motd, healing containers left on a deleted network | `docs/agents/devcontainer.md` |
@@ -52,16 +52,17 @@ Keep `CLAUDE.md`, or the `docs/agents/` file it points to, accurate whenever the
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh`, `debian-copyright-kept.sh` and `image-stale-gems.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
+Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`), so run them by hand before pushing (`bash test/<suite>.sh`, from the repo root). Only `heal-stale-containers.sh`, `debian-copyright-kept.sh`, `image-stale-gems.sh` and `images.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server (`db:5432` by default). What each suite covers: `docs/agents/testing.md`.
 
 ### Rules that always apply
 
-- Ruby and Rails never float: `Dockerfile.common`'s `FROM` names the full Ruby patch, equal to the host apps' `.ruby-version`, and `Dockerfile.dev` installs Rails `~> 8.1.4, >= 8.1.4.1`; bump both by hand together with the apps (ADR 0003, `test/version-pins.sh`). The Ruby patch and the compose `postgres` image also equal the ATOM CI line's `ci/versions.yml` (thecore `atom-ci/v3`): `bin/check-ci-versions` fails CI on drift, so bump the line and this repo together.
+- Ruby and Rails never float: the `FROM` of both bases (`Dockerfile.common`, `Dockerfile.runtime`, its slim variant) names the same full Ruby patch, equal to the host apps' `.ruby-version`, both pin RubyGems/Bundler 4.0.20, and `Dockerfile.dev` installs Rails `~> 8.1.4, >= 8.1.4.1`; bump both by hand together with the apps (ADR 0003, `test/version-pins.sh`). The Ruby patch and the compose `postgres` image also equal the ATOM CI line's `ci/versions.yml` (thecore `atom-ci/v3`): `bin/check-ci-versions` fails CI on drift, so bump the line and this repo together.
 - `SECRET_KEY_BASE` never goes in an installation's `.env` file: it lives in the Docker host's `secrets.env` (ADR 0004).
 - A Labs deploy (`TARGETENV=dev`) keeps the Initial administrator's password in the GitLab group `installations/labs` and fails without `LABS_CREDENTIALS_TOKEN`; customer deploys never touch it (ADR 0010, `test/labs-admin-credentials.sh`).
-- The base image keeps `/usr/share/doc/*/copyright` (the OS packages' only licence data, read by SBOM and licence scanners): clean `/usr/share/doc` around them, never `rm -rf` it (#28, `test/debian-copyright-kept.sh`).
+- The deploy image `thecore` is built on the slim `thecore-runtime`: no compiler, `-dev` package, git, ssh, sudo, Docker CLI or editor there. A runtime library an app needs is added to `Dockerfile.runtime`, never a build tool; its size has a budget in `test/images.sh`, raised only deliberately (#78).
+- Both bases keep `/usr/share/doc/*/copyright` (the OS packages' only licence data, read by SBOM and licence scanners): clean `/usr/share/doc` around them, never `rm -rf` it (#28, `test/debian-copyright-kept.sh`).
 - `docker-build.sh` builds with `docker/dockerignore.default` when the project has no `.dockerignore`, and never pushes an image containing `vendor/external`, `vendor/submodules` or `.env*` (`scripts/image-forbidden-paths.sh`; #27, `test/docker-build-context.sh`). The default must never exclude `vendor/bundle` or `vendor/custombuilds`.
-- `docker/Dockerfile` runs `bundle clean` right after `bundle install`: the apps' CI cache brings gem versions the lock no longer selects, and scanners report them. Never `--force` (without a bundle path it would remove the image's own gems). An app with its own `Dockerfile` must do the same (#65, `test/image-stale-gems.sh`).
+- `docker/Dockerfile` builds in two stages: `bundle install` on `thecore-common` with the deploy image's bundle settings, then the app with its bundle copied onto `thecore`. It runs `bundle clean` right after `bundle install`: the apps' CI cache brings gem versions the lock no longer selects, and scanners report them. Never `--force` (without a bundle path it would remove the image's own gems). An app with its own `Dockerfile` must do the same, two stages and `bundle clean` (#65, #78, `test/image-stale-gems.sh`, `test/images.sh`).
 - After the push, `docker-build.sh` writes the image SBOM (`sbom/image-<repo>-<version>.cdx.json` + `.sha256`, Trivy CycloneDX 1.7 of the pushed tag) and the Trivy scan of its digest (`security-reports/trivy-image-<repo>.json`) with the Trivy pinned by digest in the ATOM CI line's `ci/versions.yml`, never a second pin: no SBOM fails the build, the scan never does (`scripts/image-sbom.sh`; #26, `test/image-sbom.sh`).
 - `ulimits: nofile` must live in the compose file, never a `Dockerfile` `RUN ulimit` (ADR 0001).
 - `.devcontainer/heal-stale-containers.sh` is the canonical copy: change it here, run `test/heal-stale-containers.sh`, then copy it everywhere (ADR 0005). Same for `.devcontainer/docker-socket-gid.sh` with `test/docker-socket-gid.sh` (ADR 0006).
