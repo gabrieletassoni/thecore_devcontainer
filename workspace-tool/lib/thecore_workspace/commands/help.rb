@@ -13,18 +13,30 @@ module ThecoreWorkspace
 
       def options(opts)
         opts.on("--markdown", "Print the generated CLAUDE.md's command section (the renderer uses it)") do
-          @markdown = true
+          form(:markdown)
+        end
+        opts.on("--reference", "Print the Workspace guide's command reference (the renderer writes it into " \
+                               "docs/guide/reference/README.md)") do
+          form(:guide_markdown)
         end
       end
 
       def run(args)
-        usage! if args.size > 1 || (@markdown && !args.empty?)
-        return say(Reference.markdown) if @markdown
+        usage! if args.size > 1 || (@form && !args.empty?)
+        return say(Reference.public_send(@form)) if @form
         return say(Reference.overview) if args.empty?
 
         command = Command.find(args.first) or
           raise Error, "no command '#{args.first}': `thecore-workspace help` lists the commands"
         say Reference.command_help(command)
+      end
+
+      private
+
+      # --markdown and --reference: one whole-source form at a time.
+      def form(name)
+        usage! if @form
+        @form = name
       end
     end
   end
