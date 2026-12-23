@@ -16,7 +16,7 @@ This repository builds and publishes four Docker images that form the standard e
 |---|---|---|---|
 | `Dockerfile.runtime` | `gabrieletassoni/thecore-runtime` | `ruby:3.3.<patch>-slim-bookworm` | **Runtime base**: only what a running app needs (runtime libraries, ping, poppler, ImageMagick, libvips, smbclient, curl, en_US.UTF-8); no compiler, `-dev` package, git, ssh, sudo, Docker CLI or editor |
 | `Dockerfile.common` | `gabrieletassoni/thecore-common` | `ruby:3.3.<patch>-bookworm` | **Full base**: build, CI and development: Ruby 3.3 (same patch), build toolchain, APT packages, shared scripts |
-| `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | `thecore-common` | Full dev environment and ATOM CI job image: Docker CLI, Rails tools, VS Code extension |
+| `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | `thecore-common` | Full dev environment and ATOM CI job image: Docker CLI, Rails tools; a Workspace devcontainer adds the developer's tools (docker-outside-of-docker, common-utils, apt-packages, node, gh, glab, claude) from pinned, locked features |
 | `Dockerfile.deploy` | `gabrieletassoni/thecore` | `thecore-runtime` | **Deploy image**: Rails server + Solid Queue worker, on the slim runtime base |
 
 Build order is always: **runtime → common → dev → deploy**. Both bases name the same Ruby patch and RubyGems/Bundler 4.0.20, so gems built on the full base load on the runtime base (ADR 0003).
@@ -175,7 +175,7 @@ Builds and pushes a Ruby gem:
 - From `ruby:3.3.<patch>-bookworm`, the patch pinned to the apps' `.ruby-version` (`docs/adr/0003-ruby-and-rails-versions-pinned.md`)
 - Copies `os/` config files, `scripts/` → `/usr/bin/`, `docker/` → `/etc/thecore/docker/`
 - Everything the runtime base has (same runtime libraries and tools, en_US.UTF-8 generated only), plus the full Ruby image's build toolchain and headers, `build-essential`, git, openssh-client, rsync, sudo, wget, unzip, gnupg, procps, and the Docker CLI with the buildx and compose plugins from Docker's apt repository (no engine, no containerd)
-- No developer conveniences (lsof, htop, strace, editors, jq, zip, iproute2, …): a Workspace gets them from devcontainer features (#79)
+- No developer conveniences (lsof, htop, strace, editors, jq, zip, iproute2, …): a Workspace gets them from devcontainer features (#79): `common-utils` (`username: none`, no zsh) and `apt-packages`, next to `docker-outside-of-docker` (the host daemon; replaces `docker-socket-gid.sh`, ADR 0006 superseded in Workspaces), `node`, `github-cli`, a glab feature and `claude-code`, pinned by major and locked in the template's `devcontainer-lock.json` (#84)
 - RubyGems and Bundler 4.0.20, as in the runtime base
 - Sets `LC_ALL`, `LANG`, `LANGUAGE` to `en_US.UTF-8`
 - Exposes port `3000`

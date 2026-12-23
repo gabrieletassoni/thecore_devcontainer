@@ -32,6 +32,9 @@ services:
     environment:
       PGHOST: db
       PGUSER: postgres
+      # System tests drive this remote browser; start it first (system-tests
+      # profile below).
+      SELENIUM_URL: http://selenium:4444
     depends_on:
       db:
         condition: service_healthy
@@ -52,6 +55,35 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
+
+  # The system tests' browser and LDAP server, as host apps run them today
+  # (thecore's ADR 0010). Profile system-tests: they start only on demand, from
+  # a Workspace terminal (the -p is needed: the dev image's shell sets
+  # COMPOSE_PROJECT_NAME):
+  #   docker compose -p {{WORKSPACE_NAME}} -f .devcontainer/docker-compose.yml \
+  #     -f WORKSPACE.compose.yml --profile system-tests up -d selenium openldap
+  selenium:
+    profiles: [system-tests]
+    # Keep it on the selenium-webdriver release the host apps' Gemfile.lock has.
+    image: selenium/standalone-chromium:4.54.0
+    shm_size: 2gb
+
+  # dc=example,dc=com, admin cn=admin,dc=example,dc=com / admin, plus the user
+  # in ldap-users.ldif (loaded at the first start; --copy-service because the
+  # mounted file is read-only). Test-only credentials. Also reachable as
+  # `ldap`, the host name the host apps' system tests use.
+  openldap:
+    profiles: [system-tests]
+    image: osixia/openldap:1.5.0
+    command: --copy-service
+    environment:
+      LDAP_DOMAIN: example.com
+      LDAP_ADMIN_PASSWORD: admin
+    volumes:
+      - ./ldap-users.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-users.ldif:ro
+    networks:
+      default:
+        aliases: [ldap]
 
 volumes:
   db-data:
