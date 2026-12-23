@@ -8,8 +8,8 @@ Four images are produced, built in this order:
 | Image | Docker Hub Tag | Purpose |
 |---|---|---|
 | `Dockerfile.runtime` | `gabrieletassoni/thecore-runtime` | Slim runtime base (`ruby:<patch>-slim-bookworm`): only what a running app needs, no compiler, `-dev` package, git, ssh, sudo, Docker CLI or editor |
-| `Dockerfile.common` | `gabrieletassoni/thecore-common` | Full base (`ruby:<patch>-bookworm`, same patch): build, CI and development, system libraries |
-| `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | Full dev environment with Docker, Rails tools, VS Code extension |
+| `Dockerfile.common` | `gabrieletassoni/thecore-common` | Full base (`ruby:<patch>-bookworm`, same patch): build, CI and development; the runtime base's contents plus the toolchain, git, ssh, rsync, sudo and the Docker CLI with buildx and compose (no engine), no dev conveniences |
+| `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | Dev and CI job image on `thecore-common`: global rake/Rails/foreman/rufo, `vscode` in sudo and docker, the rename script and the Workspace template |
 | `Dockerfile.deploy` | `gabrieletassoni/thecore` | Production image, on `thecore-runtime`; app images build their gems on `thecore-common` and copy them onto it (two-stage `docker/Dockerfile`) |
 
 ## Repository Structure
@@ -22,10 +22,10 @@ thecore_devcontainer/
 │   ├── build-runtime       # Delegates to build-image (thecore-runtime)
 │   ├── build-image         # Deep module: owns tagging, DOCKERUSER, build-arg, push
 │   ├── build-common        # Delegates to build-image (thecore-common)
-│   ├── build-for-dev       # Delegates to build-image (dev image + VS Code extension hook)
+│   ├── build-for-dev       # Delegates to build-image (dev image + extension version hook)
 │   ├── build-for-deploy    # Delegates to build-image (thecore deploy image)
 │   ├── hooks/
-│   │   └── package-vscode-extension.sh  # Pre-build hook: vsce package → build/thecore.vsix + build/thecore-version.txt
+│   │   └── extension-version.sh  # Pre-build hook: the extension's version → build/thecore-version.txt (no .vsix bundled, #79)
 │   ├── version.sh          # Exports versioning variables (sourced only by build-image)
 │   └── docker-push.sh      # Pushes built images to Docker Hub (sourced only by build-image)
 ├── docker/                 # Production runtime configs
