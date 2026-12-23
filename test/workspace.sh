@@ -143,15 +143,76 @@ done
 
 # the umbrella repo with fixture submodules: two host apps (one with a dash)
 # and one ATOM
+# A minimal Rails app (Active Record, minitest) in $1 with the standard
+# database.yml, its Gemfile at $2 (relative to $1/config). Its tests append the
+# database they run on to $DB_LOG; PARALLEL=1 runs them on two processes.
+rails_app() {
+  local app=$1 gemfile=$2
+  mkdir -p "$app/bin" "$app/config" "$app/db" "$app/test"
+  cp "$REPO/workspace-template/rails/database.yml" "$app/config/database.yml"
+  cat > "$app/bin/rails" <<'RUBY'
+#!/usr/bin/env ruby
+APP_PATH = File.expand_path("../config/application", __dir__)
+require_relative "../config/boot"
+require "rails/commands"
+RUBY
+  chmod +x "$app/bin/rails"
+  echo "ENV[\"BUNDLE_GEMFILE\"] ||= File.expand_path(\"$gemfile\", __dir__); require \"bundler/setup\"" > "$app/config/boot.rb"
+  cat > "$app/config/application.rb" <<'RUBY'
+require_relative "boot"
+require "rails"
+require "active_record/railtie"
+require "rails/test_unit/railtie"
+Bundler.require(*Rails.groups)
+module Fixture
+  class Application < Rails::Application
+    config.load_defaults 8.1
+    config.eager_load = false
+  end
+end
+RUBY
+  echo 'require_relative "application"; Rails.application.initialize!' > "$app/config/environment.rb"
+  echo 'require_relative "config/application"; Rails.application.load_tasks' > "$app/Rakefile"
+  cat > "$app/db/schema.rb" <<'RUBY'
+ActiveRecord::Schema[8.1].define(version: 1) do
+  create_table :items do |t|
+    t.string :name
+  end
+end
+RUBY
+  cat > "$app/test/test_helper.rb" <<'RUBY'
+ENV["RAILS_ENV"] ||= "test"
+require_relative "../config/environment"
+require "rails/test_help"
+class ActiveSupport::TestCase
+  parallelize(workers: 2, threshold: 1) if ENV["PARALLEL"]
+end
+RUBY
+  cat > "$app/test/db_test.rb" <<'RUBY'
+require_relative "test_helper"
+class DbTest < ActiveSupport::TestCase
+  4.times do |i|
+    test "writes on its database #{i}" do
+      Item.create!(name: "t#{i}")
+      File.open(ENV.fetch("DB_LOG"), "a") { |f| f.puts ActiveRecord::Base.connection.current_database }
+    end
+  end
+end
+class Item < ActiveRecord::Base; end
+RUBY
+}
 fixture() {
   local dir=$WORK/fixtures/$1
   mkdir -p "$dir" && git -C "$dir" init -q -b release/3
   echo "# $1" > "$dir/README.md"
+  printf 'Gemfile.lock\nlog/\ntmp/\n' > "$dir/.gitignore"
+  printf 'source "https://rubygems.org"\ngem "rails", "~> 8.1.4"\ngem "pg"\n' > "$dir/Gemfile"
+  if [ "$2" = atom ]; then rails_app "$dir/test/dummy" ../../../Gemfile; else rails_app "$dir" ../Gemfile; fi
   git -C "$dir" add . && git -C "$dir" -c user.name=t -c user.email=t@t commit -qm init
 }
 G=(git -C "$WS" -c user.name=t -c user.email=t@t -c protocol.file.allow=always)
 "${G[@]}" init -q -b release/3
-for f in shop-app crm atom_one; do fixture "$f"; done
+fixture shop-app app; fixture crm app; fixture atom_one atom
 "${G[@]}" submodule add -q -b release/3 "$WORK/fixtures/shop-app" apps/shop-app
 "${G[@]}" submodule add -q -b release/3 "$WORK/fixtures/crm" apps/crm
 "${G[@]}" submodule add -q -b release/3 "$WORK/fixtures/atom_one" atoms/atom_one
@@ -197,6 +258,76 @@ check "the glab login, ~/.claude, ~/.claude.json and ~/.docker/config.json are m
 check "~/.config is the user's (mounts did not make it root's)" inside 'touch ~/.config/x'
 check "initializeCommand captured the identity in .devcontainer/.env" \
   grep -qx "HOST_USER=$(id -un)" "$WS/.devcontainer/.env"
+
+# ── databases ─────────────────────────────────────────────────────────────────
+echo "=== Postgres and databases ==="
+PG_TAG=$(sed -n 's/^ *image: postgres:\([0-9]*\).*/\1/p' "$WS/.devcontainer/docker-compose.yml")
+check "Postgres answers as postgres without a password on the template's major $PG_TAG" \
+  bash -c '[ -n "$1" ] && [ "$(cut -d. -f1 <<< "$0")" = "$1" ]' "$(inside 'unset PGPASSWORD; psql -X -tA -d postgres -c "show server_version"')" "$PG_TAG"
+check "max_locks_per_transaction is 1024, max_connections 300" \
+  [ "$(inside 'psql -X -tA -d postgres -c "show max_locks_per_transaction" -c "show max_connections"' | tr '\n' ' ')" = "1024 300 " ]
+check "app has PGHOST/PGUSER and no DATABASE_URL" \
+  inside '[ "$PGHOST" = db ] && [ "$PGUSER" = postgres ] && [ -z "${DATABASE_URL+x}" ]'
+db_ports=$("${DOCKER[@]}" ps --filter "label=com.docker.compose.project=$NAME" --filter label=com.docker.compose.service=db --format '{{.Ports}}')
+check "db runs with no port published on the host ($db_ports)" bash -c '[ -n "$0" ] && [[ "$0" != *"->"* ]]' "$db_ports"
+
+dbs() { inside 'psql -X -tA -d postgres -c "select datname from pg_database order by 1"' | grep -E '_(dev|test)(_[0-9]+)?$' | tr '\n' ' '; }
+has_db() { grep -qw -- "$1" <<< " $(dbs) "; }
+# the gems: rails from the dev image, pg from rubygems.org; installed in the
+# image's GEM_HOME, not the dev image user's bundle path
+BS=BUNDLE_PATH__SYSTEM=true
+bundle_in() { inside "cd '$1' && $BS bundle install --prefer-local --quiet 2>&1" >> "$WORK/bundle.log" 2>&1; }
+rc=0; for d in apps/shop-app apps/crm atoms/atom_one; do bundle_in "$d" || rc=$?; done
+check "the fixture apps' bundles install (rc $rc)" [ "$rc" -eq 0 ]
+
+# the tests' logs, where the container sees them (worktrees/ is ignored)
+LOGS=$WS/worktrees/.logs; mkdir -p "$LOGS"
+for f in apps/shop-app:shop_app apps/crm:crm; do
+  dir=${f%%:*} base=${f##*:}
+  rc=0; inside "cd $dir && thecore-workspace-db.sh create" > /dev/null || rc=$?
+  check "db create in $dir creates ${base}_dev and ${base}_test (rc $rc)" bash -c 'has() { grep -qw -- "$1" <<< " $0 "; }; has "$1_dev" && has "$1_test"' "$(dbs)" "$base"
+  check "$dir names its development database ${base}_dev" \
+    [ "$(inside "cd $dir && $BS bin/rails runner -e development 'puts ActiveRecord::Base.connection_db_config.database'")" = "${base}_dev" ]
+  inside "psql -X -q -d ${base}_dev -c 'create table keep_me (x int); insert into keep_me values (1)'" > /dev/null || true
+  log=$LOGS/$base-tests.log; : > "$log"
+  rc=0; inside "cd $dir && DB_LOG=$log $BS bin/rails test 2>&1" > "$WORK/$base-run.log" 2>&1 || rc=$?
+  check "$dir's tests pass (rc $rc: $(tail -3 "$WORK/$base-run.log" | tr '\n' ' '))" [ "$rc" -eq 0 ]
+  check "$dir's tests ran on ${base}_test only ($(sort -u "$log" | tr '\n' ' '))" [ "$(sort -u "$log")" = "${base}_test" ]
+  : > "$log"
+  rc=0; inside "cd $dir && PARALLEL=1 DB_LOG=$log $BS bin/rails test 2>&1" > "$WORK/$base-run.log" 2>&1 || rc=$?
+  check "$dir's parallel tests run on Rails' suffixed names ($(sort -u "$log" | tr '\n' ' '))" \
+    bash -c '[ "$1" -eq 0 ] && [ -s "$0" ] && ! grep -vqE "^$2_test_[0-9]+$" "$0"' "$log" "$rc" "$base"
+  check "the tests never touched ${base}_dev" [ "$(inside "psql -X -tA -d ${base}_dev -c 'select x from keep_me'")" = 1 ]
+done
+
+rc=0; inside "cd apps/shop-app && thecore-workspace-db.sh reset" > /dev/null || rc=$?
+check "db reset recreates shop_app's databases empty, parallel copies gone (rc $rc)" \
+  bash -c '[ "$0" -eq 0 ] && [ -z "$1" ] && [[ "$2" != *shop_app_test_* ]] && [[ "$2" == *" shop_app_dev "* ]]' \
+  "$rc" "$(inside "psql -X -tA -d shop_app_dev -c \"select 1 from pg_tables where tablename = 'keep_me'\"")" " $(dbs) "
+rc=0; inside "cd apps/crm && thecore-workspace-db.sh drop" > /dev/null || rc=$?
+check "db drop removes crm_dev, crm_test and its parallel copies (rc $rc)" bash -c '[ "$0" -eq 0 ] && [[ "$1" != *" crm_"* ]]' "$rc" " $(dbs) "
+
+rc=0; inside "cd atoms/atom_one/test/dummy && thecore-workspace-db.sh create" > /dev/null || rc=$?
+check "db create in the ATOM's dummy app creates atom_one_test (rc $rc)" has_db atom_one_test
+check "the ATOM's dummy app tests on atom_one_test" \
+  [ "$(inside "cd atoms/atom_one/test/dummy && $BS bin/rails runner -e test 'puts ActiveRecord::Base.connection_db_config.database'")" = atom_one_test ]
+rc=0; inside "cd atoms/atom_one/test/dummy && DB_LOG=$LOGS/atom-tests.log $BS bin/rails test 2>&1" > "$WORK/atom-run.log" 2>&1 || rc=$?
+check "the ATOM's tests run on atom_one_test (rc $rc)" bash -c '[ "$0" -eq 0 ] && [ "$(sort -u "$1")" = atom_one_test ]' "$rc" "$LOGS/atom-tests.log"
+
+# (worktrees/shop-app-42 is the ignored folder of the git status check above)
+rc=0; inside 'git -C apps/shop-app worktree add -q ../../worktrees/shop-app-7 -b ticket-7' > /dev/null 2>&1 || rc=$?
+bundle_in worktrees/shop-app-7 || rc=$?
+inside 'cd worktrees/shop-app-7 && thecore-workspace-db.sh create' > /dev/null || rc=$?
+check "a worktree of shop-app gets its own shop_app_7_dev/_test (rc $rc)" bash -c 'has() { grep -qw -- "$1" <<< " $0 "; }; [ "$1" -eq 0 ] && has shop_app_7_dev && has shop_app_7_test' "$(dbs)" "$rc"
+check "the worktree's app tests on shop_app_7_test" \
+  [ "$(inside "cd worktrees/shop-app-7 && $BS bin/rails runner -e test 'puts ActiveRecord::Base.connection_db_config.database'")" = shop_app_7_test ]
+inside 'git -C apps/shop-app worktree remove --force ../../worktrees/shop-app-7' > /dev/null 2>&1 || true
+check "the worktree is removed" [ ! -e "$WS/worktrees/shop-app-7" ]
+rc=0; out=$(inside 'thecore-workspace-db.sh prune') || rc=$?
+check "prune drops the removed worktree's databases and keeps the others (rc $rc: $out)" \
+  bash -c '[ "$0" -eq 0 ] && [[ "$1" != *shop_app_7_* ]] && [[ "$1" == *" shop_app_dev "* ]] && [[ "$1" == *" atom_one_test "* ]]' "$rc" " $(dbs) "
+rc=0; inside 'thecore-workspace-db.sh create' > /dev/null 2>&1 || rc=$?
+check "db create at the umbrella root (not an app, an ATOM or a worktree) is refused (rc $rc)" [ "$rc" -ne 0 ]
 
 # ── re-render ─────────────────────────────────────────────────────────────────
 echo "=== re-render ==="

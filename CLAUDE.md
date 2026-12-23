@@ -24,7 +24,7 @@ This repository builds and publishes the four Docker images (`gabrieletassoni/th
 - `docker/` — production compose files, entrypoints, `puma-workers.sh`, `installation-secrets.sh`, `memory-budget.sh` (copied into images at `/etc/thecore/docker/`)
 - `scripts/` — utility scripts copied into images at `/usr/bin/` (`docker-deploy.sh`, `gem-compile.sh`, …)
 - `.devcontainer/` — this repo's own devcontainer, incl. the canonical `heal-stale-containers.sh`, `docker-socket-gid.sh` and `host-identity.sh`
-- `workspace-template/` — the single source of every Workspace's devcontainer, `CLAUDE.md` and layout; `scripts/thecore-workspace-render.sh` renders it (both shipped in the dev image)
+- `workspace-template/` — the single source of every Workspace's devcontainer, `CLAUDE.md` and layout; `scripts/thecore-workspace-render.sh` renders it (both shipped in the dev image); `rails/database.yml` is the standard `database.yml`, `scripts/thecore-workspace-db.sh` the Workspace DB script
 - `workspace-guide/` — the Workspace guide's source, rendered into each Workspace's `docs/guide/`; `rules/` holds the rule pages the generated `CLAUDE.md` imports
 - `submodules/thecore_code_extension/` — VS Code extension (branch `release/3`)
 - `test/` — standalone bash suites; `docs/adr/` — decisions; `docs/research/` — research notes behind them (`puma-sizing.md`; `workspace-alternative-gemfile.md`: how `thecore-workspace link` overlays local ATOMs without touching the real Gemfile, #86); `version` — the major version
@@ -36,7 +36,7 @@ This repository builds and publishes the four Docker images (`gabrieletassoni/th
 | The four images, full annotated file tree | `docs/agents/repository-structure.md` |
 | Versioning, building images, new major version, CI/CD, build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
 | Production compose stack, runtime env vars, `SECRET_KEY_BASE`/`ADMIN_PASSWORD`, `docker-deploy.sh` | `docs/agents/production-and-deploy.md` |
-| Dev image shell setup, host identity (rename to the host user, host-side capture), the Workspace template and its renderer, motd, healing containers left on a deleted network | `docs/agents/devcontainer.md` |
+| Dev image shell setup, host identity (rename to the host user, host-side capture), the Workspace template and its renderer, the Workspace's Postgres, database names and DB script, motd, healing containers left on a deleted network | `docs/agents/devcontainer.md` |
 | Running the test suites, what each covers | `docs/agents/testing.md` |
 | CodeQL, secret scanning, Dependabot, Trivy | `docs/agents/security-scanning.md` |
 | Tickets (GitHub Issues), triage labels, glossary/ADR layout | `docs/agents/issue-tracker.md`, `triage-labels.md`, `domain.md` |
@@ -58,7 +58,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 
 ### Rules that always apply
 
-- Ruby and Rails never float: the `FROM` of both bases (`Dockerfile.common`, `Dockerfile.runtime`, its slim variant) names the same full Ruby patch, equal to the host apps' `.ruby-version`, both pin RubyGems/Bundler 4.0.20, and `Dockerfile.dev` installs Rails `~> 8.1.4, >= 8.1.4.1`; bump both by hand together with the apps (ADR 0003, `test/version-pins.sh`). The Ruby patch and the compose `postgres` image also equal the ATOM CI line's `ci/versions.yml` (thecore `atom-ci/v3`): `bin/check-ci-versions` fails CI on drift, so bump the line and this repo together.
+- Ruby and Rails never float: the `FROM` of both bases (`Dockerfile.common`, `Dockerfile.runtime`, its slim variant) names the same full Ruby patch, equal to the host apps' `.ruby-version`, both pin RubyGems/Bundler 4.0.20, and `Dockerfile.dev` installs Rails `~> 8.1.4, >= 8.1.4.1`; bump both by hand together with the apps (ADR 0003, `test/version-pins.sh`). The Ruby patch and the compose `postgres` image (the Workspace template's `db` included) also equal the ATOM CI line's `ci/versions.yml` (thecore `atom-ci/v3`): `bin/check-ci-versions` fails CI on drift, so bump the line and this repo together.
 - `SECRET_KEY_BASE` never goes in an installation's `.env` file: it lives in the Docker host's `secrets.env` (ADR 0004).
 - A Labs deploy (`TARGETENV=dev`) keeps the Initial administrator's password in the GitLab group `installations/labs` and fails without `LABS_CREDENTIALS_TOKEN`; customer deploys never touch it (ADR 0010, `test/labs-admin-credentials.sh`).
 - The deploy image `thecore` is built on the slim `thecore-runtime`: no compiler, `-dev` package, git, ssh, sudo, Docker CLI or editor there. A runtime library an app needs is added to `Dockerfile.runtime`, never a build tool; its size has a budget in `test/images.sh`, raised only deliberately (#78).
@@ -69,6 +69,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 - `ulimits: nofile` must live in the compose file, never a `Dockerfile` `RUN ulimit` (ADR 0001).
 - `.devcontainer/heal-stale-containers.sh` is the canonical copy: change it here, run `test/heal-stale-containers.sh`, then copy it everywhere (ADR 0005). Same for `.devcontainer/docker-socket-gid.sh` with `test/docker-socket-gid.sh` (ADR 0006), and `.devcontainer/host-identity.sh` with `test/host-identity.sh` (#74).
 - Every Workspace's devcontainer, `CLAUDE.md` and layout come from `workspace-template/`, rendered by `scripts/thecore-workspace-render.sh`: `generated/` is always rewritten, `owned/` created once and never overwritten. Change the template, never a rendered Workspace, and run `test/workspace.sh` (spec #75). The working rules live once, for humans, in `workspace-guide/rules/`; the generated `CLAUDE.md` imports every rule page and adds only the agent section: a new rule page goes into its imports too (#85). Neither the extension's `templates/setupDevContainer/` nor thecore's `samples/devcontainer/` is the source any more (they are removed in later tickets).
+- Workspace databases are named from the folder (`<folder under apps/, atoms/ or worktrees/>_dev`/`_test`, `-` → `_`) by both `workspace-template/rails/database.yml` and `scripts/thecore-workspace-db.sh`: change them together. The Workspace's `db` has trust auth, so it never publishes a port, and `app` never gets a `DATABASE_URL` (spec #75, `test/workspace.sh`).
 - The dev image's `.bashrc` never runs `chown` and never names `vscode`: identity comes from the rename at build time (`scripts/thecore-host-user.sh`), never from fixing ownership at start (#74, `test/host-identity.sh`).
 - Never use a `dependabot.yml` version-update config; pin Trivy's actions by commit SHA; never bypass secret push protection — remove and rotate the secret.
 - The `worker` runs Solid Queue (`bin/jobs`), never Sidekiq; its healthcheck reads this container's heartbeats in `solid_queue_processes` with the `pg` gem only (ADR 0008, `test/worker-jobs.sh`).
