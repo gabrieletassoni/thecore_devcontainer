@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-require "fileutils"
 require_relative "workspace"
+require_relative "bundler"
+require_relative "local_excludes"
 require_relative "submodule"
 
 module ThecoreWorkspace
@@ -11,11 +12,6 @@ module ThecoreWorkspace
   # committed in the umbrella; an app or ATOM also gets its local Bundler config
   # and its databases. A subclass says which with FOLDER, KIND and RAILS.
   class AddRepo < Command
-    # Bundler installs each app's and ATOM's gems inside it, kept out of git by
-    # the submodule's own info/exclude (the real .gitignore is the repo's).
-    BUNDLE_PATH = "vendor/bundle"
-    EXCLUDES = ["/.bundle/", "/#{BUNDLE_PATH}/"].freeze
-
     def run(args)
       usage! unless args.size == 1
       @root = Workspace.root
@@ -75,17 +71,13 @@ module ThecoreWorkspace
       raise Error, "cannot read #{@url}: #{err.strip}"
     end
 
-    # The local Bundler config: gems in the repo's own vendor/bundle (the dev
-    # image's global path belongs to the old single-app layout).
+    # The local Bundler config: gems in the repo's own vendor/bundle, which git
+    # does not see.
     def bundler_config
       return unless File.file?(File.join(dir, "Gemfile"))
 
-      Shell.run!("bundle", "config", "set", "--local", "path", BUNDLE_PATH,
-                 env: { "BUNDLE_APP_CONFIG" => nil, "BUNDLE_GEMFILE" => nil }, chdir: dir)
-      exclude = Git.run!(dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip
-      FileUtils.mkdir_p(File.dirname(exclude))
-      listed = File.file?(exclude) ? File.readlines(exclude, chomp: true) : []
-      File.open(exclude, "a") { |f| (EXCLUDES - listed).each { |l| f.puts l } }
+      Bundler.config!(dir, "set", "--local", "path", LocalExcludes::BUNDLE_PATH)
+      LocalExcludes.add(dir, LocalExcludes::BUNDLER)
     end
 
     def create_databases
