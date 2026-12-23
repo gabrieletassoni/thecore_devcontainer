@@ -1,0 +1,209 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# The Workspace guide's consistency check (spec #77): keeps the guide source (workspace-guide/),
+# the CLAUDE.md template (workspace-template/generated/CLAUDE.md) and thecore-workspace's command
+# source (workspace-tool/) in step. It renders them into a temporary Workspace with
+# scripts/thecore-workspace-render.sh, exactly as `new` and `update` do, and fails when:
+# - the guide lacks its index (README.md) or a task folder (AREAS, each with a README.md, rules/
+#   with at least one rule page);
+# - a command of the command source has no `### <name>` heading in the reference page
+#   (reference/README.md) or no `thecore-workspace <name>` entry in CLAUDE.md's command section;
+# - a rule page (rules/*.md) is not imported by CLAUDE.md, or CLAUDE.md imports anything but the
+#   rule pages and WORKSPACE.md;
+# - a skill flow of FLOWS has no by-hand page (by-hand/<flow>.md);
+# - a link in the guide or in CLAUDE.md is not relative, its file or #anchor does not resolve in
+#   the rendered Workspace, or it goes to a host outside ALLOWED_HOSTS (keeps private names out).
+# Links and imports inside code spans and fenced blocks are text, not checked.
+# Run by .github/workflows/workspace-guide.yml (blocking) and test/workspace-guide.sh.
+# See docs/agents/devcontainer.md, "Workspace guide".
+#
+# Usage: bin/check-workspace-guide [--root DIR]
+#   --root  tree holding workspace-guide/ and workspace-template/ (default: this repository; the
+#           suite passes fixture trees). The renderer and the tool are always this repository's,
+#           or $THECORE_WORKSPACE_TOOL for the tool.
+# Exit: 0 consistent, 1 inconsistencies (one line each), 2 usage or a render that failed.
+
+require 'fileutils'
+require 'open3'
+require 'optparse'
+require 'tmpdir'
+require 'uri'
+
+REPO = File.expand_path('..', __dir__)
+AREAS = %w[start daily-work creating releasing maintaining rules by-hand reference].freeze
+FLOWS = %w[tdd implement implement-spec to-spec to-tickets code-review triage diagnosing-bugs wayfinder].freeze
+REFERENCE_PAGE = 'docs/guide/reference/README.md'
+COMMANDS_BEGIN = '<!-- BEGIN thecore-workspace commands'
+COMMANDS_END = '<!-- END thecore-workspace commands'
+# Public hosts the guide may link to: a domain (subdomains included) or host/path (that path and
+# below). github.com/mattpocock/skills is where the skill flows' own sources are published.
+ALLOWED_HOSTS = %w[
+  github.com/gabrieletassoni github.com/mattpocock/skills rubygems.org hub.docker.com
+  rubyonrails.org ruby-lang.org docker.com code.visualstudio.com containers.dev git-scm.com
+  conventionalcommits.org semver.org eur-lex.europa.eu digital-strategy.ec.europa.eu
+].freeze
+
+root = REPO
+OptionParser.new do |o|
+  o.banner = 'Usage: bin/check-workspace-guide [--root DIR]'
+  o.on('--root DIR') { |d| root = File.expand_path(d) }
+end.parse!
+abort 'usage: bin/check-workspace-guide [--root DIR]' unless ARGV.empty?
+
+tool = ENV.fetch('THECORE_WORKSPACE_TOOL', '').then { |t| t.empty? ? File.join(REPO, 'workspace-tool/bin/thecore-workspace') : t }
+require File.expand_path('../lib/thecore_workspace', File.dirname(tool))
+
+# The rendered Workspace's paths, named by their source in the checked tree.
+def source_of(rel)
+  return 'workspace-template/generated/CLAUDE.md' if rel == 'CLAUDE.md'
+
+  rel.sub(%r{\Adocs/guide/}, 'workspace-guide/')
+end
+
+# The text of a Markdown file with fenced blocks blanked (lines kept) and code spans removed.
+def prose_lines(text)
+  fence = nil
+  text.lines.map do |line|
+    if (m = line.match(/\A\s{0,3}(`{3,}|~{3,})/))
+      if fence.nil? then fence = m[1][0] * 3
+      elsif m[1].start_with?(fence) then fence = nil
+      end
+      next ''
+    end
+    fence ? '' : line.gsub(/(`+).*?\1/, '')
+  end
+end
+
+# GitHub's heading anchors: lower case, punctuation dropped, spaces to dashes, -N for repeats.
+def anchors(text)
+  seen = Hash.new(0)
+  prose_lines(text.gsub(/`([^`]*)`/, '\1')).filter_map do |line|
+    m = line.match(/\A\s{0,3}\#{1,6}\s+(.*?)\s*#*\s*\z/) or next
+    slug = m[1].gsub(/!?\[([^\]]*)\]\([^)]*\)/, '\1').downcase.gsub(/[^\p{L}\p{N}\p{M}\s_-]/, '').tr(' ', '-')
+    n = seen[slug]
+    seen[slug] += 1
+    n.zero? ? slug : "#{slug}-#{n}"
+  end
+end
+
+def links(text)
+  prose_lines(text).each_with_index.flat_map do |line, i|
+    targets = line.scan(/!?\[[^\]]*\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)/).flatten
+    targets += line.scan(/\A\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|\z)/).flatten
+    targets += line.scan(/<((?:https?|ftp|mailto|file):[^>\s]*)>/i).flatten
+    targets += line.gsub(/\]\([^)]*\)|<[^>]*>/, '').scan(%r{(?<![\w(/])(https?://[^\s)>\]]+)}i).flatten.map { |u| u.sub(/[.,;:!?'"]+\z/, '') }
+    targets.map { |t| [t, i + 1] }
+  end
+end
+
+def allowed_host?(url)
+  uri = URI.parse(url)
+  host = uri.host.to_s.downcase
+  path = uri.path.to_s
+  ALLOWED_HOSTS.any? do |entry|
+    domain, prefix = entry.split('/', 2)
+    if prefix then host == domain && (path == "/#{prefix}" || path.start_with?("/#{prefix}/"))
+    else host == domain || host.end_with?(".#{domain}")
+    end
+  end
+rescue URI::InvalidURIError
+  false
+end
+
+def link_problem(workspace, rel, target)
+  return nil if target.empty?
+
+  if target.match?(/\A[a-z][a-z0-9+.-]*:/i)
+    return 'is not an https link to an allowed public host' unless target.match?(%r{\Ahttps?://}i)
+
+    return allowed_host?(target) ? nil : 'goes to a host outside the public allowlist'
+  end
+  return 'is not relative' if target.start_with?('/')
+
+  path, anchor = target.split('#', 2)
+  file = path.empty? ? File.join(workspace, rel) : File.expand_path(URI::DEFAULT_PARSER.unescape(path), File.dirname(File.join(workspace, rel)))
+  return 'leaves the Workspace' unless file.start_with?("#{workspace}/")
+
+  file = File.join(file, 'README.md') if File.directory?(file) && anchor
+  return 'does not resolve' unless File.exist?(file)
+  return nil if anchor.nil? || anchor.empty?
+  return 'has an anchor on a page that is not Markdown' unless file.end_with?('.md')
+
+  anchors(File.read(file)).include?(anchor) ? nil : "has no anchor ##{anchor} in its page"
+end
+
+problems = []
+Dir.mktmpdir('guide-check') do |tmp|
+  workspace = File.join(tmp, 'ws')
+  env = {
+    'THECORE_WORKSPACE_TEMPLATE' => File.join(root, 'workspace-template'),
+    'THECORE_WORKSPACE_GUIDE' => File.join(root, 'workspace-guide'),
+    'THECORE_WORKSPACE_TOOL' => tool
+  }
+  out, status = Open3.capture2e(env, File.join(REPO, 'scripts/thecore-workspace-render.sh'), workspace, 'guide-check', '3')
+  unless status.success?
+    warn out
+    warn 'check-workspace-guide: rendering the Workspace failed'
+    exit 2
+  end
+  workspace = File.realpath(workspace)
+  read = ->(rel) { File.file?(File.join(workspace, rel)) ? File.read(File.join(workspace, rel)) : '' }
+
+  # The index and the task folders.
+  problems << 'workspace-guide/README.md: the guide has no index page' unless File.file?(File.join(workspace, 'docs/guide/README.md'))
+  AREAS.each do |area|
+    dir = File.join(workspace, 'docs/guide', area)
+    if area == 'rules'
+      problems << 'workspace-guide/rules/: no rule page' if Dir.glob(File.join(dir, '*.md')).empty?
+    elsif !File.file?(File.join(dir, 'README.md'))
+      problems << "workspace-guide/#{area}/: the task folder or its README.md is missing"
+    end
+  end
+
+  # Every command in the reference and in CLAUDE.md's command section.
+  reference = prose_lines(read.call(REFERENCE_PAGE)).join
+  claude = read.call('CLAUDE.md')
+  section = claude[/^#{Regexp.escape(COMMANDS_BEGIN)}.*?\n(.*?)^#{Regexp.escape(COMMANDS_END)}/m, 1].to_s
+  ThecoreWorkspace::Command.all.each do |command|
+    name = command.command_name
+    unless reference.match?(/^###\s+`?#{Regexp.escape(name)}`?\s*$/)
+      problems << "#{source_of(REFERENCE_PAGE)}: command #{name} is missing from the reference"
+    end
+    unless section.match?(/`thecore-workspace #{Regexp.escape(name)}[\s`]/)
+      problems << "#{source_of('CLAUDE.md')}: command #{name} is missing from the command section"
+    end
+  end
+
+  # CLAUDE.md imports every rule page, and only them plus WORKSPACE.md.
+  imports = prose_lines(claude).join.scan(/(?:^|\s)@(\S+)/).flatten
+  rules = Dir.glob(File.join(workspace, 'docs/guide/rules/*.md')).map { |f| f.delete_prefix("#{workspace}/") }.sort
+  (rules - imports).each { |r| problems << "#{source_of('CLAUDE.md')}: rule page #{source_of(r)} is not imported" }
+  (imports - rules - ['WORKSPACE.md']).each do |i|
+    problems << "#{source_of('CLAUDE.md')}: imports #{i}, which is not a rule page (only rules/ pages and WORKSPACE.md)"
+  end
+
+  # One by-hand page per skill flow.
+  FLOWS.each do |flow|
+    next if File.file?(File.join(workspace, 'docs/guide/by-hand', "#{flow}.md"))
+
+    problems << "workspace-guide/by-hand/#{flow}.md: the skill flow /#{flow} has no by-hand page"
+  end
+
+  # Links: relative and resolving, or to an allowed public host.
+  pages = Dir.glob(File.join(workspace, 'docs/guide/**/*.md')).map { |f| f.delete_prefix("#{workspace}/") } << 'CLAUDE.md'
+  pages.sort.each do |rel|
+    links(read.call(rel)).each do |target, line|
+      problem = link_problem(workspace, rel, target)
+      problems << "#{source_of(rel)}:#{line}: link #{target} #{problem}" if problem
+    end
+  end
+end
+
+if problems.empty?
+  puts 'check-workspace-guide: the guide, help and CLAUDE.md are consistent'
+else
+  puts problems
+  puts "check-workspace-guide: #{problems.size} problem(s)"
+  exit 1
+end
