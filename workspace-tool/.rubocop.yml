@@ -1,5 +1,5 @@
 # rubocop for thecore-workspace (standard library only, no Bundler):
-# `rubocop` from workspace-tool/ in the dev image; test/workspace-tool.sh runs it.
+# test/workspace-tool.sh runs it from workspace-tool/ with a pinned rubocop (RUBOCOP_VERSION there).
 AllCops:
   TargetRubyVersion: 3.3
   NewCops: enable
