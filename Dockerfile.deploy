@@ -17,8 +17,8 @@ WORKDIR /app
 #
 # Pin explicitly rather than letting `gem install bundler` float — it
 # currently resolves to the same version, but pinning keeps this
-# deterministic and matches Dockerfile.dev's own pin (see its comment for
-# why an unpinned Bundler/RubyGems resolution is a real footgun here).
+# deterministic and matches the RubyGems/Bundler pin of both bases (see
+# Dockerfile.common's comment for why an unpinned resolution is a real footgun).
 RUN gem install bundler -v 4.0.20 \
     && export BUNDLE_APP_CONFIG=/app/vendor/bundle \
     && bundle config set path /app/vendor/bundle \
