@@ -53,6 +53,9 @@ assert_matches "$(grep -E '^ARG THECORE_GENERATORS_VERSION' Dockerfile.dev || tr
   '^ARG THECORE_GENERATORS_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' "thecore_generators is pinned exactly"
 assert_matches "$(cat bin/hooks/published-gem.sh)" 'rm -f [^#]*build/thecore_generators-\*\.gem' \
   "the pre-build hook removes a locally built gem: a published image takes it from rubygems.org"
+# A clean checkout, where images are published from, has no build/: COPY needs a wildcard in the folder.
+assert_matches "$(grep -E '^COPY .*thecore_generators-' Dockerfile.dev || true)" \
+  '^COPY version build\*/thecore_generators-\*\.gem ' "the dev image builds in a checkout without build/"
 
 # ── summary ───────────────────────────────────────────────────────────────────
 echo ""
