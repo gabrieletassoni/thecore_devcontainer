@@ -25,7 +25,7 @@ thecore_devcontainer/
 │   ├── build-common        # Delegates to build-image (thecore-common)
 │   ├── build-for-dev       # Delegates to build-image (dev image + extension version hook)
 │   ├── build-for-deploy    # Delegates to build-image (thecore deploy image)
-│   ├── forge-acceptance    # Nightly forge acceptance: throwaway repos on a real forge, their first run green, deleted (#93); the flow is in forge-acceptance/
+│   ├── forge-acceptance    # Nightly forge acceptance: throwaway repos on a real forge, their first run green, deleted (#93, #94); the flow is in forge-acceptance/
 │   ├── thecore-generators-gem # Builds an unpublished thecore_generators gem from a checkout into build/, for local builds of Dockerfile.dev (#92)
 │   ├── hooks/
 │   │   └── extension-version.sh  # Pre-build hook: the extension's version → build/thecore-version.txt (no .vsix bundled, #79)
@@ -86,7 +86,7 @@ thecore_devcontainer/
 │   ├── by-hand/            # one page per skill flow (<flow>.md), the same steps without AI
 │   └── reference/README.md # the command reference, filled by the renderer with `thecore-workspace help --reference`
 ├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host (superseded in Workspaces by the docker-outside-of-docker feature), 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
-├── forge-acceptance/       # bin/forge-acceptance: the forge-neutral flow (acceptance.rb), what it needs of a forge (forge.rb), one class per forge (github.rb)
+├── forge-acceptance/       # bin/forge-acceptance: the forge-neutral flow (acceptance.rb), what it needs of a forge (forge.rb), one class per forge (github.rb, gitlab.rb), and the pipeline a GitLab acceptance project includes (gitlab-ci.yml, #94)
 ├── test/                   # Shell test suites (see `docs/agents/testing.md`)
 ├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger
 ├── .github/workflows/ci-versions.yml # bin/check-ci-versions: compose images, Ruby and Trivy equal to the ATOM CI line's ci/versions.yml (atom-ci/v3)
