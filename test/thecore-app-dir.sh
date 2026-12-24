@@ -47,7 +47,7 @@ assert_app_dir "finds an app mounted at /workspaces/app (thecore samples)" app
 setup; app project/backend
 assert_app_dir "finds an app mounted at /workspaces/project/backend (extension scaffold)" project/backend
 
-# ── lookup order: same as thecore-motd.sh ─────────────────────────────────────
+# ── lookup order ─────────────────────────────────────
 setup; app app; app project/backend
 assert_app_dir "prefers /workspaces/*/ over /workspaces/*/*/" app
 

@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# thecore-workspace: the Thecore Workspace tool (spec #76). Standard library only.
+# `thecore-workspace help` lists the commands. Tested by test/workspace-tool.sh.
+
+require_relative "../lib/thecore_workspace"
+
+exit ThecoreWorkspace::CLI.main(ARGV)

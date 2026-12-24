@@ -14,7 +14,7 @@ Configured in the GitHub repository settings, plus one workflow:
 - **Dependabot alerts and security updates**, but no `dependabot.yml`: a version-update config would
   open pull requests raising `Dockerfile.common`'s `FROM ruby:…`, which must stay equal to the host
   apps' `.ruby-version` (ADR 0003).
-- **Trivy** (`.github/workflows/trivy.yml`) scans the three published images, tag `:3`, for fixable
+- **Trivy** (`.github/workflows/trivy.yml`) scans the four published images, tag `:3`, for fixable
   HIGH/CRITICAL vulnerabilities after every successful "Build and Push Docker Images" run, and
   uploads the results to code scanning (one category per image). It has no cron of its own: the
   build runs every night at 02:00 UTC (`dist-upgrade` on a cache-less runner picks up the Debian

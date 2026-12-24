@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test suite for the Ruby and Rails versions in the images (docs/adr/0003-ruby-and-rails-versions-pinned.md)
+# Test suite for the Ruby (both bases) and Rails versions in the images (docs/adr/0003-ruby-and-rails-versions-pinned.md)
 # Usage: bash test/version-pins.sh
 # Reads the Dockerfiles only: no docker daemon needed.
 
@@ -23,6 +23,16 @@ echo "Ruby pin (Dockerfile.common)"
 from_line=$(grep -m1 '^FROM ' Dockerfile.common || true)
 assert_matches "$from_line" '^FROM ruby:3\.3\.[0-9]+-bookworm$' "base image pins the Ruby 3.3 patch"
 
+# ── Ruby: the runtime base names the same patch, on its slim variant ──────────
+echo "Ruby pin (Dockerfile.runtime)"
+
+runtime_from=$(grep -m1 '^FROM ' Dockerfile.runtime 2>/dev/null || true)
+assert_matches "$runtime_from" '^FROM ruby:3\.3\.[0-9]+-slim-bookworm$' "runtime base pins the Ruby 3.3 patch, slim"
+common_patch=$(grep -oE 'ruby:[0-9.]+' <<< "$from_line" || true)
+runtime_patch=$(grep -oE 'ruby:[0-9.]+' <<< "$runtime_from" || true)
+if [[ -n "$common_patch" && "$common_patch" == "$runtime_patch" ]]; then ok "both bases name the same patch (${common_patch#ruby:})"
+else fail "both bases name the same patch — common '$common_patch', runtime '$runtime_patch'"; fi
+
 # ── Rails: the dev image installs at least 8.1.4.1, never an 8.2 ──────────────
 echo "Rails pin (Dockerfile.dev)"
 
@@ -36,6 +46,13 @@ rails_min=$(grep -oE "rails( -v '[^']*')* -v '>= [0-9.]+'" Dockerfile.dev | grep
 lowest=$(printf '%s\n' "${rails_min:-0}" 8.1.4.1 | sort -V | head -1)
 if [[ -n "$rails_min" && "$lowest" == "8.1.4.1" ]]; then ok "rails minimum ($rails_min) is 8.1.4.1 or later"
 else fail "rails minimum is 8.1.4.1 or later — got: '${rails_min}'"; fi
+
+# ── thecore_generators: one exact version, never a range (#92) ────────────────
+echo "thecore_generators pin (Dockerfile.dev)"
+assert_matches "$(grep -E '^ARG THECORE_GENERATORS_VERSION' Dockerfile.dev || true)" \
+  '^ARG THECORE_GENERATORS_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' "thecore_generators is pinned exactly"
+assert_matches "$(cat bin/hooks/published-gem.sh)" 'rm -f [^#]*build/thecore_generators-\*\.gem' \
+  "the pre-build hook removes a locally built gem: a published image takes it from rubygems.org"
 
 # ── summary ───────────────────────────────────────────────────────────────────
 echo ""

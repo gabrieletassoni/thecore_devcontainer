@@ -6,7 +6,7 @@ Comprehensive project context for AI agent skills (grill-with-docs, to-spec, to-
 
 ## Purpose
 
-This repository builds and publishes three Docker images that form the standard environment for **Thecore**-based Ruby on Rails applications. It contains no application code — only infrastructure, build tooling, runtime scripts, and a VS Code extension.
+This repository builds and publishes four Docker images that form the standard environment for **Thecore**-based Ruby on Rails applications. It contains no application code — only infrastructure, build tooling, runtime scripts, and a VS Code extension.
 
 ---
 
@@ -14,11 +14,40 @@ This repository builds and publishes three Docker images that form the standard 
 
 | Image | Docker Hub Tag | Base | Purpose |
 |---|---|---|---|
-| `Dockerfile.common` | `gabrieletassoni/thecore-common` | `ruby:3.3.<patch>-bookworm` | Base system: Ruby 3.3 (patch pinned), APT packages, shared scripts |
-| `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | `thecore-common` | Full dev environment: Docker-in-Docker, Rails tools, VS Code extension |
-| `Dockerfile.deploy` | `gabrieletassoni/thecore` | `thecore-common` | Minimal production image: Rails server + Solid Queue worker |
+| `Dockerfile.runtime` | `gabrieletassoni/thecore-runtime` | `ruby:3.3.<patch>-slim-bookworm` | **Runtime base**: only what a running app needs (runtime libraries, ping, poppler, ImageMagick, libvips, smbclient, curl, en_US.UTF-8); no compiler, `-dev` package, git, ssh, sudo, Docker CLI or editor |
+| `Dockerfile.common` | `gabrieletassoni/thecore-common` | `ruby:3.3.<patch>-bookworm` | **Full base**: build, CI and development: Ruby 3.3 (same patch), build toolchain, APT packages, shared scripts |
+| `Dockerfile.dev` | `gabrieletassoni/vscode-devcontainers-thecore` | `thecore-common` | Full dev environment and ATOM CI job image: Docker CLI, Rails tools; a Workspace devcontainer adds the developer's tools (docker-outside-of-docker, common-utils, apt-packages, node, gh, glab, claude) from pinned, locked features |
+| `Dockerfile.deploy` | `gabrieletassoni/thecore` | `thecore-runtime` | **Deploy image**: Rails server + Solid Queue worker, on the slim runtime base |
 
-Build order is always: **common → dev → deploy**.
+Build order is always: **runtime → common → dev → deploy**. Both bases name the same Ruby patch and RubyGems/Bundler 4.0.20, so gems built on the full base load on the runtime base (ADR 0003).
+
+**Workspace guide**: the complete, AI-free entry point for working in a Workspace (spec #77): plain English Markdown in `workspace-guide/` (index, task folders `start/`, `daily-work/`, `creating/`, `releasing/`, `maintaining/`, the rule pages in `rules/`, one **by-hand page** per skill flow in `by-hand/`, the command **reference** generated from the command source, the **annexes** in `annexes/` on preparing a machine: Docker in WSL, SSH keys, several GitHub accounts, the VS Code extension by hand), rendered into each Workspace's `docs/guide/`. The generated `CLAUDE.md` imports only its rule pages.
+
+**Guide consistency check**: `bin/check-workspace-guide`, blocking in CI: every command in the reference and `CLAUDE.md`'s command section, every rule page imported and nothing else from the guide, a by-hand page per skill flow, links and anchors that resolve, no link outside the public allowlist. A new command, rule or skill flow is done only when the guide and the check cover it.
+
+**Linked app**: a host app (or a ticket's worktree of one) that `thecore-workspace link` runs on the Workspace's local checkout of one or more ATOMs instead of the published gems, through an ignored `Gemfile.workspace`; its real `Gemfile` and `Gemfile.lock` never change. `unlink` puts it back.
+
+**Two-stage app build**: an app image compiles its gems on `thecore-common` (stage one: `bundle install` with the deploy image's bundle settings, `bundle clean`) and copies the app with its bundle onto `thecore` (stage two), which has no compiler. `docker/Dockerfile` does it; an app with its own Dockerfile must do the same.
+
+## Workspaces
+
+**Workspace**: the parent folder of a Thecore major's repos and its umbrella repo; its shape comes from `thecore-workspace` and `workspace-template/`. Not a monorepo: every other repo stays separate, a submodule. _Avoid_: monorepo, parent repo.
+
+**Umbrella**: the Workspace's own git repo, which records the host apps, ATOMs and companions as submodules. Not a release record.
+
+**Host app**: a product or customer Rails app built on Thecore, under a Workspace's `apps/`.
+
+**ATOM**: a reusable Thecore gem (a Rails engine), under a Workspace's `atoms/`, checked out once for every host app.
+
+**Companion**: a Workspace repo that is neither a host app nor an ATOM (the development tools, the base installer), under `companions/`.
+
+**Version stamp**: `.thecore-workspace-stamp.json` in the umbrella: which thecore_devcontainer version generated the Workspace's files, and their checksums, so `update` sees a hand edit.
+
+**Command source**: each `thecore-workspace` command's `describe` block, the one text from which `help`, the generated `CLAUDE.md`'s command section and the guide's reference are printed.
+
+**Forge**: the service that hosts the repos, GitHub or GitLab, on whatever host.
+
+The seeded glossary of every Workspace (`workspace-template/owned/GLOSSARY.md`) defines the terms its developers need, in the same words.
 
 ---
 
@@ -27,9 +56,10 @@ Build order is always: **common → dev → deploy**.
 ```
 thecore_devcontainer/
 ├── bin/
-│   ├── build                  # Runs all three builds sequentially
+│   ├── build                  # Runs the four builds in order: runtime, common, dev, deploy
+│   ├── build-runtime          # Builds thecore-runtime
 │   ├── build-common           # Builds thecore-common
-│   ├── build-for-dev          # Packages VS Code ext + builds dev image
+│   ├── build-for-dev          # Builds the dev image
 │   ├── build-for-deploy       # Builds deploy image
 │   ├── version.sh             # Exports $MAJOR, $DOCKERVERSION (sourced, not called)
 │   ├── docker-push.sh         # Pushes $DOCKERTAG with all tags (sourced, not called)
@@ -42,7 +72,7 @@ thecore_devcontainer/
 │   ├── docker-deploy.sh       # Multi-customer SSH deploy via docker compose
 │   └── gem-compile.sh         # Builds and pushes Ruby gems
 ├── docker/                    # Copied into images at /etc/thecore/docker/
-│   ├── Dockerfile             # (unused; actual builds use root Dockerfiles)
+│   ├── Dockerfile             # Default app Dockerfile: the two-stage app build
 │   ├── docker-compose.yml     # Production stack: db, backend, worker
 │   ├── docker-compose.net.yml # Adds nginx-proxy + Let's Encrypt
 │   ├── docker-compose.build.yml
@@ -63,6 +93,7 @@ thecore_devcontainer/
 │   ├── devcontainer.json
 │   └── library-scripts/
 ├── .github/workflows/main.yml # CI: push to release/3, weekly, or manual trigger
+├── Dockerfile.runtime
 ├── Dockerfile.common
 ├── Dockerfile.dev
 ├── Dockerfile.deploy
@@ -93,21 +124,22 @@ Each image is tagged `:latest`, `:MAJOR`, and `:MAJOR.YEAR.MONTH.DAY`.
 ### Entry Points
 
 ```bash
-./bin/build              # All three images
+./bin/build              # All four images, runtime first
+./bin/build-runtime      # thecore-runtime only
 ./bin/build-common       # thecore-common only
-./bin/build-for-dev      # dev image only (also packages VS Code extension)
+./bin/build-for-dev      # dev image only (with the published thecore_generators only)
 ./bin/build-for-deploy   # deploy image only
 ```
 
 ### Deep Module: `bin/build-image`
 
-`bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` is the single build-and-push module. All three entry points delegate to it. It owns: DOCKERUSER, tagging strategy (`:latest`, `:MAJOR`, `:DOCKERVERSION`), build-arg injection, and push mechanics. Override `DOCKERUSER` via env var for forks.
+`bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` is the single build-and-push module. All four entry points delegate to it. It owns: DOCKERUSER, tagging strategy (`:latest`, `:MAJOR`, `:DOCKERVERSION`), build-arg injection, and push mechanics. Override `DOCKERUSER` via env var for forks.
 
 ### Conventions
 
 - All build scripts use `#!/bin/bash -e` (exit on first error); the tests under `test/` use `#!/bin/bash` + `set -euo pipefail`.
-- `bin/build-image` is the only caller of `bin/version.sh` and `bin/docker-push.sh`; individual build scripts no longer source these directly.
-- Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/package-vscode-extension.sh` (discovers VS Code extensions in `submodules/*/`, runs `vsce package`, outputs `build/thecore.vsix`).
+- Of the build scripts, only `bin/build-image` sources `bin/version.sh` and `bin/docker-push.sh`; a workflow that needs the version itself also sources `bin/version.sh`.
+- Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/published-gem.sh` (removes a locally built thecore_generators gem, `bin/thecore-generators-gem`'s, so a pushed image only takes the published one, #92; the extension itself is not packaged or bundled, #79).
 - All `docker build` commands pass `--build-arg THECORE_VERSION="${MAJOR}"` (enforced inside `bin/build-image`).
 
 ---
@@ -135,7 +167,7 @@ Builds and pushes a Docker image inside a CI pipeline (GitLab CI context):
 Run from inside a Thecore Rails app repo to build its application image:
 - Reads version from a local `version` file.
 - Sets `IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend:$version`.
-- Falls back to `/etc/thecore/docker/Dockerfile` if no `Dockerfile` present in `$CURDIR`.
+- Falls back to `/etc/thecore/docker/Dockerfile` (the two-stage app build) if no `Dockerfile` present in `$CURDIR`.
 - Delegates to `/usr/bin/docker-build.sh`.
 
 ### `docker-deploy.sh`
@@ -158,20 +190,31 @@ Builds and pushes a Ruby gem:
 
 ## Dockerfile Details
 
-### `Dockerfile.common` (Base)
+### `Dockerfile.runtime` (Runtime base)
+- From `ruby:3.3.<patch>-slim-bookworm`, the same patch as `Dockerfile.common` (`test/version-pins.sh`, `bin/check-ci-versions`)
+- Copies `os/` config files, `scripts/` → `/usr/bin/`, `docker/` → `/etc/thecore/docker/`
+- Installs only the runtime libraries of the gems the apps load (libpq5, libxml2, libxslt1.1, libyaml, libffi8, libvips42, zlib, OpenSSL), `iputils-ping`, `poppler-utils`, `imagemagick`, `smbclient`, `ca-certificates`, `curl` (the deploy compose's default backend healthcheck) and `locales` with only en_US.UTF-8 generated
+- Keeps `/usr/share/doc/*/copyright`; RubyGems and Bundler 4.0.20
+- Its size has a budget in `test/images.sh`, raised only deliberately
+
+### `Dockerfile.common` (Full base)
 - From `ruby:3.3.<patch>-bookworm`, the patch pinned to the apps' `.ruby-version` (`docs/adr/0003-ruby-and-rails-versions-pinned.md`)
 - Copies `os/` config files, `scripts/` → `/usr/bin/`, `docker/` → `/etc/thecore/docker/`
-- Installs a large set of APT packages (see Dockerfile for full list): build tools, image processing (libvips, imagemagick), network tools, Git, SSH, etc.
+- Everything the runtime base has (same runtime libraries and tools, en_US.UTF-8 generated only), plus the full Ruby image's build toolchain and headers, `build-essential`, git, openssh-client, rsync, sudo, wget, unzip, gnupg, procps, and the Docker CLI with the buildx and compose plugins from Docker's apt repository (no engine, no containerd)
+- No developer conveniences (lsof, htop, strace, editors, jq, zip, iproute2, …): a Workspace gets them from devcontainer features (#79): `common-utils` (`username: none`, no zsh) and `apt-packages`, next to `docker-outside-of-docker` (the host daemon; replaces `docker-socket-gid.sh`, ADR 0006 superseded in Workspaces), `node`, `github-cli`, a glab feature and `claude-code`, pinned by major and locked in the template's `devcontainer-lock.json` (#84)
+- RubyGems and Bundler 4.0.20, as in the runtime base
 - Sets `LC_ALL`, `LANG`, `LANGUAGE` to `en_US.UTF-8`
 - Exposes port `3000`
 
 ### `Dockerfile.dev` (Dev Environment)
 - From `gabrieletassoni/thecore-common:${THECORE_VERSION}`
-- Installs Docker CE + Compose plugin (from official Docker APT repo)
-- Installs: `git-flow`, `graphviz`, `python3-pip`
-- Installs Ruby gems: `rails ~> 8.1.4, >= 8.1.4.1` (minimum 8.1 patch, never 8.2; `docs/adr/0003-ruby-and-rails-versions-pinned.md`), `foreman`, `rufo`, `rubocop`, `ruby-lsp`
-- Creates user `vscode` with passwordless sudo and docker group membership
-- Configures `~/.bashrc` for the `vscode` user:
+- The ATOM CI line's job image: everything a job needs comes from `thecore-common`, never from devcontainer features (CI never runs them)
+- Installs Ruby gems: `rake`, `rails ~> 8.1.4, >= 8.1.4.1` (minimum 8.1 patch, never 8.2; `docs/adr/0003-ruby-and-rails-versions-pinned.md`), `foreman`, `rufo`, and thecore_generators at an exact version with the rubocop and rubocop-rails it names (what `add-app --new` and `add-atom --new` generate with, #92); `/usr/local/bundle` is made 1777 in the same layer
+- Creates the `docker` group and user `vscode` with passwordless sudo and docker group membership; the published image runs as `vscode` (CI jobs)
+- Ships `/usr/bin/thecore-host-user.sh`, which a Workspace's derived image runs to rename `vscode` to the host user (name, uid, gid, HOME; `docs/agents/devcontainer.md`)
+- Ships the **Workspace template** at `/usr/share/thecore/workspace-template/` and its renderer `/usr/bin/thecore-workspace-render.sh <target> <name> <major>`, which writes a Workspace's generated files (always rewritten) and its Workspace-owned files (created once; `docs/agents/devcontainer.md`, "Workspace template"), and the **Workspace guide** source at `/usr/share/thecore/workspace-guide/`, rendered into `docs/guide/`; its rule pages are imported by the generated `CLAUDE.md`
+- Ships **`thecore-workspace`** (`/usr/bin/thecore-workspace` → `/usr/share/thecore/workspace-tool/`), the Workspace tool, with the image's version in `/usr/share/thecore/workspace-tool/VERSION` (build arg `THECORE_IMAGE_VERSION`, which `bin/build-image` sets to the published tag's version; a local build writes `<major>.0.0.0-local`); `docs/agents/devcontainer.md`, "thecore-workspace"
+- Configures `~/.bashrc` for whatever user it ends up as (no `chown`, no literal `vscode`):
   - `THECORE_APP_DIR`, the mounted app's folder (`thecore-app-dir.sh`: `/workspaces/app` or `/workspaces/project/backend`)
   - `APPBIN=$THECORE_APP_DIR/bin`
   - `COMPOSE_PROJECT_NAME=thecore_test`
@@ -179,10 +222,10 @@ Builds and pushes a Ruby gem:
   - Gems installed to `vendor/bundle` inside workspace
   - Prompt shows git branch + app version
 - `WORKDIR /workspaces/project`
-- Copies `build/thecore.vsix` → `/etc/thecore/`
+- Knows nothing of the VS Code extension: no bundled `thecore.vsix`, no version comparison
 
 ### `Dockerfile.deploy` (Production)
-- From `gabrieletassoni/thecore-common:${THECORE_VERSION}`
+- From `gabrieletassoni/thecore-runtime:${THECORE_VERSION}`: no compiler, so app images build in two stages (`docker/Dockerfile`)
 - Copies `docker/entrypoint*.sh`, `puma-workers.sh` and the worker healthcheck → `/bin/thecore_container/`
 - `WORKDIR /app`
 - Installs `bundler`, configures bundle path to `/app/vendor/bundle`, excludes `development` and `test` groups
@@ -226,9 +269,8 @@ Optional: `ADMIN_PASSWORD`, the first admin's password. If `ADMIN_PASSWORD` is u
   1. Docker Hub login
   2. Checkout with submodules
   3. Docker Buildx setup
-  4. Node.js 22 + `vsce` install (for extension packaging)
-  5. `./bin/build` (builds + pushes all three images)
-  6. GitHub Release creation using `$DOCKERVERSION` (skips if already exists)
+  4. `./bin/build` (builds + pushes all four images, runtime first)
+  5. GitHub Release creation using `$DOCKERVERSION` (skips if already exists)
 
 ---
 

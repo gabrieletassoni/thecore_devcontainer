@@ -8,65 +8,57 @@ COPY os/01_nodoc /etc/dpkg/dpkg.cfg.d/01_nodoc
 COPY scripts/ /usr/bin/
 COPY docker /etc/thecore/docker
 
+# thecore-common: the full base, for building, CI and development. Everything thecore-runtime has
+# (same runtime libraries and tools, same locale), plus what the full Ruby image brings (its build
+# toolchain and headers, git, ssh, curl, wget, unzip, gnupg, procps), plus rsync, sudo and the
+# Docker CLI with the buildx and compose plugins from Docker's apt repository: no engine, no
+# containerd (#79). It is the builder stage of every app image (docker/Dockerfile) and, through the
+# dev image, the ATOM CI line's job image, which never runs devcontainer features: what a job needs
+# is here. Developer conveniences (lsof, htop, strace, editors, jq, ...) come from devcontainer
+# features in a Workspace, never from this image.
+# Only en_US.UTF-8 is generated: locales-all would add every locale (~220 MB).
 RUN export DEBIAN_FRONTEND=noninteractive \
     && apt-get update \
-    && apt-get -y dist-upgrade --no-install-recommends
-
-RUN apt -y install --no-install-recommends \
+    && apt-get -y dist-upgrade --no-install-recommends \
+    && apt-get -y install --no-install-recommends \
+    ca-certificates \
+    curl \
+    gnupg \
+    && install -m 0755 -d /etc/apt/keyrings \
+    && curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg \
+    && . /etc/os-release \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${VERSION_CODENAME} stable" \
+       > /etc/apt/sources.list.d/docker.list \
+    && apt-get update \
+    && apt-get -y install --no-install-recommends \
+    build-essential \
     iputils-ping \
     poppler-utils \
-    libvips-tools \
-    libvips-dev \
     imagemagick \
-    software-properties-common \
-    build-essential \
-    freetds-dev \
-    libcap-dev \
-    libcups2-dev \
-    apt \
+    libvips42 \
+    smbclient \
+    libpq5 \
+    libxml2 \
+    libxslt1.1 \
+    libyaml-0-2 \
+    libffi8 \
+    zlib1g \
+    libssl3 \
+    locales \
     git \
     openssh-client \
-    gnupg \
-    iproute2 \
-    procps \
-    lsof \
-    htop \
-    net-tools \
-    psmisc \
-    wget \
     rsync \
-    ca-certificates \
-    unzip \
-    zip \
-    nano \
-    vim-tiny \
-    less \
-    jq \
-    lsb-release \
-    apt-transport-https \
-    dialog \
-    libc6 \
-    libgcc1 \
-    libgssapi-krb5-2 \
-    libicu-dev \
-    liblttng-ust1 \
-    libstdc++6 \
-    zlib1g \
-    locales \
-    locales-all \
     sudo \
-    ncdu \
-    man-db \
-    strace \
-    libssl3 \
-    gridsite-clients \
-    geoip-database \
-    libgirepository1.0-dev \
-    smbclient
-
-        
-RUN apt autoremove -y && apt clean -y \
-    && rm -rf /var/lib/apt/lists/* && rm -rf /var/cache/apt/archives \
+    wget \
+    unzip \
+    procps \
+    docker-ce-cli \
+    docker-buildx-plugin \
+    docker-compose-plugin \
+    && sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
+    && locale-gen \
+    && apt-get autoremove -y && apt-get clean -y \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives \
     && find /usr/share/doc -mindepth 1 ! -type d ! -xtype d ! -name copyright -delete \
     && find /usr/share/doc -mindepth 1 -type d -empty -delete \
     && rm -rf /usr/share/man/
@@ -74,7 +66,20 @@ RUN apt autoremove -y && apt clean -y \
     # Keep /usr/share/doc/*/copyright, like os/01_nodoc: they are the OS packages'
     # only licence data, read by SBOM and licence scanners (#28, test/debian-copyright-kept.sh).
     # Symlinks to directories stay: a package's doc dir can point at another package's.
-    # && rm -rf /usr/share/locale/
+
+# The same RubyGems and Bundler as thecore-runtime, so a bundle built here runs there unchanged.
+#
+# `gem update --system` with no version resolves via the rubygems-update gem,
+# which (unlike a plain `gem install`) does not exclude prereleases — it picks
+# up whatever the newest published version is, beta or not. That silently
+# installs a prerelease Bundler alongside RubyGems' own stable default gem,
+# and downstream `bundle` invocations then "take over" to the mismatched
+# version, loading a second copy of RubyGems' vendored URI library and
+# producing a wall of "already initialized constant Gem::URI::*" warnings on
+# every `bundle` command in images built from this one. Pin to the current
+# stable release explicitly and bump it deliberately when upgrading.
+RUN gem update --system 4.0.20 \
+    && rm -rf /root/.gem /usr/local/bundle/cache/*.gem
 
 ENV LC_ALL=en_US.UTF-8
 ENV LANG=en_US.UTF-8

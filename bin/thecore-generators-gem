@@ -1,0 +1,27 @@
+#!/bin/bash -e
+# bin/thecore-generators-gem CHECKOUT
+#
+# Builds the thecore_generators gem from a checkout of that repo into build/, where Dockerfile.dev
+# prefers it to rubygems.org: how the dev image is built, locally or in a test suite, with a
+# version that is not published yet (#92). Only the version Dockerfile.dev pins is accepted, so
+# the image never holds another one. A published image never uses it: bin/build-image's pre-build
+# hook (bin/hooks/published-gem.sh) removes it.
+#
+# Builds with docker (the published dev image's Ruby; GEM_BUILD_IMAGE=<image> uses another), so
+# the host needs no Ruby. DOCKER="sudo docker" where the daemon needs it.
+
+CHECKOUT=$(cd "${1:?thecore-generators-gem: <thecore_generators checkout> required}" && pwd)
+cd "$(dirname "$0")/.."
+PIN=$(sed -n 's/^ARG THECORE_GENERATORS_VERSION=//p' Dockerfile.dev)
+GEM=thecore_generators-$PIN.gem
+read -r -a DOCKER <<< "${DOCKER:-docker}"
+
+VERSION=$(sed -nE "s/^ *VERSION *= *[\"']([^\"']+)[\"'].*/\1/p" "$CHECKOUT/lib/thecore_generators/version.rb")
+[[ "$VERSION" == "$PIN" ]] \
+    || { echo "thecore-generators-gem: $CHECKOUT is version $VERSION, Dockerfile.dev pins $PIN" >&2; exit 1; }
+
+mkdir -p build
+"${DOCKER[@]}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$CHECKOUT:/src:ro" -v "$PWD/build:/out" -w /src \
+    "${GEM_BUILD_IMAGE:-gabrieletassoni/vscode-devcontainers-thecore:$(head -1 version)}" \
+    gem build thecore_generators.gemspec -o "/out/$GEM"
+echo "build/$GEM: the next local build of Dockerfile.dev installs it"
