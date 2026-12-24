@@ -100,6 +100,7 @@ for flow in tdd implement implement-spec to-spec to-tickets code-review triage d
     "by-hand/$flow.md: the skill flow /$flow has no by-hand page" "rm $g/by-hand/$flow.md"
 done
 expect_failure "a missing task folder fails naming it" "workspace-guide/maintaining/" "rm -r $g/maintaining"
+expect_failure "so does the missing annexes folder" "workspace-guide/annexes/" "rm -r $g/annexes"
 expect_failure "a guide without its index fails" "has no index page" "mv $g/README.md $g/INDEX.md"
 expect_failure "a broken relative link fails naming page, line and target" \
   "workspace-guide/start/README.md:5: link ../rules/no-such-rule.md does not resolve" \
@@ -120,6 +121,8 @@ expect_failure "another GitHub owner is outside the allowlist" \
   "link https://github.com/someone-else/repo goes to a host" "echo '<https://github.com/someone-else/repo>' >> $g/README.md"
 expect_failure "a look-alike of an allowed host fails" \
   "link https://semver.org.example.com/ goes to a host" "echo '[x](https://semver.org.example.com/)' >> $g/README.md"
+expect_failure "a vendor's documentation is allowed, its other hosts are not" \
+  "link https://gist.github.com/someone/x goes to a host" "echo '[x](https://gist.github.com/someone/x)' >> $g/annexes/README.md"
 expect_failure "a non-https scheme fails" "link mailto:someone@example.com is not an https link" \
   "echo '[x](mailto:someone@example.com)' >> $g/README.md"
 
@@ -148,6 +151,10 @@ rule][first] and [First], on rubygems.org or gitlab.com.
 
 [first]: rules/first-rule.md
 
+The vendors: [1](https://docs.github.com/en), [2](https://cli.github.com/manual/), [3](https://docs.gitlab.com/user/ssh/),
+[4](https://learn.microsoft.com/en-us/windows/wsl/), [5](https://man.openbsd.org/ssh_config),
+[6](https://marketplace.visualstudio.com/items?itemName=x.y), [7](https://open-vsx.org/extension/x/y).
+
 ```bash
 git clone https://git.example.com/team/repo && git clone git@git.example.test:team/repo.git
 gem push x-1.0.gem --host https://<gem server>   # <a href> here is text
@@ -157,7 +164,7 @@ curl http://localhost:3000 "https://$HOST/x" https://github.com/<owner>
 Write `https://<forge host>/<owner>` or `gems.example.com`; `</a>` in code is text. config.order.total and app.rb are no hosts.
 MD
 rc=0; out=$(bin/check-workspace-guide --root "$WORK/allowed" 2>&1) || rc=$?
-check "defined references, example hosts, placeholders and code are fine (rc $rc)" [ "$rc" -eq 0 ]
+check "defined references, the vendors' sites, example hosts, placeholders and code are fine (rc $rc)" [ "$rc" -eq 0 ]
 [ "$rc" -eq 0 ] || echo "$out"
 
 echo

@@ -11,6 +11,8 @@ git clone <umbrella's URL> my-workspace
 cd my-workspace
 ```
 
+An SSH address (`git@...`) needs a key: [SSH keys](../annexes/ssh-keys.md). If you have several GitHub accounts, clone in the folder of the right one: [Several GitHub accounts](../annexes/github-accounts.md).
+
 Keep the folder's name equal to the Workspace's. The folders under `apps/`, `atoms/` and `companions/` are there, and empty.
 
 ## 2. Open it

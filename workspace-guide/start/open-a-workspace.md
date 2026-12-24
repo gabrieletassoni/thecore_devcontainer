@@ -17,9 +17,10 @@ There is one container for the whole Workspace, not one for each app.
 
 - **You.** The same user name, the same home and the same file ownership as on your machine.
 - **The same paths.** The Workspace is at the path it has on your machine, so a path you copy from one side works on the other.
-- **Your logins.** `~/.ssh` (read-only), `~/.config/gh`, `~/.config/glab-cli`, `~/.docker/config.json` and Claude Code's files are the ones of your machine.
+- **Your logins.** `~/.ssh` and `~/.config/git` (both read-only), `~/.config/gh`, `~/.config/glab-cli`, `~/.docker/config.json` and Claude Code's files are the ones of your machine.
 - **Postgres,** already running and shared by all the apps, with nothing to configure: [Databases](../daily-work/databases.md).
 - **The tools:** Ruby, Rails, Node, `gh`, `glab`, the Docker CLI on your machine's Docker, the usual terminal tools, and `thecore-workspace`.
+- **The editor's extensions,** Thecore's included, with VS Code. In another editor, or for another version: [The VS Code extension by hand](../annexes/vscode-extension.md).
 
 Check it:
 
@@ -41,7 +42,7 @@ gh auth login --scopes workflow               # GitHub
 glab auth login --hostname <gitlab host>      # GitLab
 ```
 
-The `workflow` permission lets git push the CI files of a GitHub repo. The login is saved in the folders of your machine listed above, so it survives a rebuild and is shared by all your Workspaces. If you were already logged in on your machine but not here, the machine keeps the token in its keyring, which the container can't read: log in here too.
+The `workflow` permission lets git push the CI files of a GitHub repo. The login is saved in the folders of your machine listed above, so it survives a rebuild and is shared by all your Workspaces. If you were already logged in on your machine but not here, the machine keeps the token in its keyring, which the container can't read: log in here too. With more than one account on GitHub, log in once for each: [gh with several accounts](../annexes/github-accounts.md#7-gh-with-several-accounts).
 
 ## 4. Let git push
 
@@ -54,7 +55,7 @@ gh auth setup-git                                                               
 git config --global credential.https://<gitlab host>.helper '!glab auth git-credential'   # GitLab
 ```
 
-The repos `thecore-workspace` creates have HTTPS addresses. If you use SSH keys instead, tell git once: `git config --global url."git@<forge host>:".insteadOf "https://<forge host>/"`.
+The repos `thecore-workspace` creates have HTTPS addresses. If you use SSH keys instead, tell git once: `git config --global url."git@<forge host>:".insteadOf "https://<forge host>/"`. The key and its passphrase in the container: [SSH keys](../annexes/ssh-keys.md#5-in-the-container).
 
 ## 5. Stop and rebuild
 
