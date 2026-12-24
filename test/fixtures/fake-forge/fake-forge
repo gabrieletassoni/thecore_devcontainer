@@ -9,7 +9,9 @@
 # (GitHub: repos, rulesets; GitLab: namespaces, projects, protected branches and
 # tags). The differences: clone URLs are local bare repos under $FAKE_FORGE_ROOT,
 # so `git push` works offline, and GitLab's auto-protection of the first pushed
-# branch is simulated (a second protection of it answers 409, as GitLab does).
+# branch is simulated (a second protection of it answers 409, as GitLab does;
+# FAKE_GITLAB_AUTO_PROTECTION=late or stuck, it lands after the first DELETE or
+# never goes away).
 #
 # Every call is appended to $FAKE_FORGE_ROOT/calls.jsonl:
 #   {"cli":"gh","host":"github.com","method":"POST","endpoint":"user/repos","body":{...}}
@@ -233,15 +235,33 @@ def gitlab(req)
     project = projects[Regexp.last_match(1)] or respond(404, { "message" => "404 Project Not Found" })
     name = Regexp.last_match(2) && CGI.unescape(Regexp.last_match(2))
     # GitLab protects the first pushed branch by itself (the instance's default
-    # branch protection): it counts as protected until deleted.
+    # branch protection): it counts as protected until deleted. That protection
+    # comes asynchronously after the push: FAKE_GITLAB_AUTO_PROTECTION=late, it
+    # lands only after the first DELETE of the branch, which finds nothing;
+    # "stuck", deleting it answers 204 but it stays.
+    mode = ENV.fetch("FAKE_GITLAB_AUTO_PROTECTION", "")
+    landed = (project["landed"] ||= [])
     auto = lambda { |n|
-      branch?(project["http_url_to_repo"], n) && !project["unprotected"].include?(n)
+      branch?(project["http_url_to_repo"], n) && !project["unprotected"].include?(n) &&
+        (mode != "late" || landed.include?(n))
     }
     case m
+    when "GET"
+      access = ->(level) { [{ "access_level" => level, "access_level_description" => level.zero? ? "No one" : "Maintainers" }] }
+      given = project["protected"][name]
+      respond 404, { "message" => "404 Not found" } unless given || auto.call(name)
+      given ||= { "push_access_level" => 40, "merge_access_level" => 40, "allow_force_push" => false }
+      respond 200, { "name" => name, "push_access_levels" => access.call(given.fetch("push_access_level")),
+                     "merge_access_levels" => access.call(given.fetch("merge_access_level")),
+                     "allow_force_push" => given.fetch("allow_force_push") }
     when "DELETE"
-      respond 404, { "message" => "404 Not found" } unless project["protected"].key?(name) || auto.call(name)
+      unless project["protected"].key?(name) || auto.call(name)
+        landed << name if mode == "late" && branch?(project["http_url_to_repo"], name)
+        save
+        respond 404, { "message" => "404 Not found" }
+      end
       project["protected"].delete(name)
-      project["unprotected"] << name
+      project["unprotected"] << name unless mode == "stuck"
       save
       respond 204, nil
     when "POST"
