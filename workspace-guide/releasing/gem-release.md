@@ -1,6 +1,6 @@
 # Releasing a gem
 
-How an ATOM (or any other gem of the Workspace) becomes a published version and reaches the host apps. When to release is in [Batched releases](../rules/batched-releases.md); what a gem's tag means is in [Release channels](../rules/release-channels.md).
+How an ATOM (or any other gem of the Workspace) becomes a published version and reaches the host apps. When to release is in [Batched releases](../rules/batched-releases.md); what publishes a gem is in [Release channels](../rules/release-channels.md).
 
 ## 1. Check that the line is ready
 
@@ -30,32 +30,20 @@ git commit -am "chore(release): X.Y.Z"
 git push -u origin feature/release-X.Y.Z
 ```
 
-Open a merge request into `release/N` and merge it when it is green. The rules also allow pushing this commit directly to `release/N`, but the repos `thecore-workspace` creates accept merge requests only, so the merge request always works.
+Open a merge request into `release/N` and merge it when it is green. **This merge is the release:** the pipeline publishes the new version, so merge only when you mean to.
 
-Merge it only when you mean to release. In a repo whose pipeline publishes on a new version (next step), this merge **is** the release.
+## 3. Let the pipeline publish it
 
-## 3. Tag it
-
-Wait for the pipeline of `release/N` to be green, then see whether it already created the tag:
+The pipeline of `release/N` that follows the merge pushes the gem when all its jobs are green, and creates the tag `X.Y.Z` right after. Wait for it, then look:
 
 ```bash
 git fetch origin --tags
 git ls-remote --tags origin X.Y.Z
 ```
 
-- **The tag is there.** The repo's pipeline publishes a new version by itself when all its jobs are green, and creates the tag right after. This is what the ATOM CI line does today; the comment at the top of the repo's CI file says so. Don't tag by hand.
-- **The tag is not there and the CI file says that a tag publishes.** Create it on the commit that is now the tip of `release/N`:
+If the tag is not there, the publish job failed or did not run: read its log and run it again. Never create the tag by hand: the pipeline would take the version as already published.
 
-```bash
-git switch release/N && git pull --ff-only
-git log -1                         # the merged version bump
-git tag -a X.Y.Z -m "Version X.Y.Z"
-git push origin refs/tags/X.Y.Z
-```
-
-- **The tag is not there and the CI file says that a new version publishes.** The publish job failed or did not run: read its log and run it again. Don't tag by hand, because the pipeline would take the version as already published.
-
-The tag is the bare version, without a `v`. A published tag is never moved or deleted: if the version is wrong, release the next one. Creating a stable tag needs the Maintainer role on the forge.
+The tag is the bare version, without a `v`. A published tag is never moved or deleted: if the version is wrong, release the next one.
 
 ## 4. Check that it is published
 

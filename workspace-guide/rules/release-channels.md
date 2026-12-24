@@ -1,6 +1,6 @@
 # Release channels
 
-Releases start only from tags. What a tag publishes depends on the kind of repo.
+A gem is released by its version reaching `release/N`, a host app by a tag.
 
 ## Host apps
 
@@ -12,12 +12,12 @@ Releases start only from tags. What a tag publishes depends on the kind of repo.
 
 ## Gems (ATOMs)
 
-- **No rc channel.** A tag `X.Y.Z` publishes a stable gem.
-- **What the ATOM CI line does today:** it publishes when a new version reaches an ATOM's `release/N`, without waiting for a tag. The green pipeline pushes the gem and creates the tag `X.Y.Z`, which nobody then pushes by hand ([Releasing a gem](../releasing/gem-release.md)).
+- **Published when a new version reaches `release/N`.** The green pipeline of the merged version bump pushes the gem and then creates the tag `X.Y.Z`, which nobody pushes by hand ([Releasing a gem](../releasing/gem-release.md)).
+- **No rc channel.** Every version published this way is a stable gem.
 - A gem reaches a customer only through a host app's `Gemfile.lock`, so the host app's rc is the gate.
 - While a new major is being built, its gems are pre-releases `N.0.0.pre.N`.
 
 ## Everything
 
-- **Publishing happens only from tags,** never from a push to a branch ([Branching and tags](branching-and-tags.md)). The ATOM CI line's gems, above, are the one case where it does not hold today.
+- **Only a green pipeline publishes,** never a person from their machine ([Branching and tags](branching-and-tags.md)).
 - Versions follow semver ([Conventional commits and semver](conventional-commits-and-semver.md)).
