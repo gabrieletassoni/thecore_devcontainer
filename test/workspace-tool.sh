@@ -292,6 +292,17 @@ rc=0; out=$(tw new ws-org --forge github --owner acme-org --public 2>&1) || rc=$
 check "an organisation owner gets its repo there, public with --public (rc $rc: $out)" \
   [ "$(forge_q 'calls.select { |c| c["method"] == "POST" && c["endpoint"].end_with?("/repos") }.map { |c| [c["endpoint"], c["body"]["private"]].join(" ") }.join(",")')" = "orgs/acme-org/repos false" ]
 
+# A GitHub App's installation token (the nightly acceptance's, #104) is no user: GitHub refuses it user/*.
+reset_calls
+rc=0; out=$(TW_OPTS=("${FORGE_OPTS[@]}" -e FAKE_GH_AUTH=app:acme-org); tw new ws-app --forge github --owner acme-org --public 2>&1) || rc=$?
+check "with a GitHub App's token an organisation of its installation gets its repo (rc $rc: $out)" \
+  [ "$(forge_q 'calls.select { |c| c["method"] == "POST" && c["endpoint"].end_with?("/repos") }.map { |c| c["endpoint"] }.join(",")')" = "orgs/acme-org/repos" ]
+check "set up as with a person's token: default branch, rulesets, secret scanning" \
+  [ "$(forge_q 'calls.select { |c| c["endpoint"].start_with?("repos/acme-org/ws-app") }.map { |c| [c["method"], c["endpoint"]].join(" ") }.tally.map { |k, v| "#{k} #{v}" }.sort.join(",")')" = "PATCH repos/acme-org/ws-app 2,POST repos/acme-org/ws-app/rulesets 4" ]
+rc=0; out=$(TW_OPTS=("${FORGE_OPTS[@]}" -e FAKE_GH_AUTH=app:acme-org); tw new ws-bad --forge github --owner missing-org --public 2>&1) || rc=$?
+check "with an App's token an owner that is no organisation it sees: fails before writing anything, saying the token is an App's (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && [ ! -e "$1/ws-bad" ] && grep -q "missing-org" <<< "$2" && grep -q "GitHub App" <<< "$2"' "$rc" "$WORK" "$out"
+
 reset_calls
 rc=0; out=$(tw new ws-gl --owner https://gitlab.example.test/acme/tools 2>&1) || rc=$?
 gl_bare=$FORGES/gitlab/gitlab.example.test/acme/tools/ws-gl.git

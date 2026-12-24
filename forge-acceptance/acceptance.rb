@@ -190,7 +190,8 @@ module ForgeAcceptance
 
   # Arguments to work.
   class CLI
-    COMMANDS = { "run" => %i[owner id], "cleanup" => %i[owner id], "report" => %i[repo run_url] }.freeze
+    COMMANDS = { "run" => %i[owner id], "cleanup" => %i[owner id], "check" => %i[owner credential],
+                 "report" => %i[repo run_url] }.freeze
 
     def initialize(argv)
       @options = { timeout: 45, poll: 20 }
@@ -206,6 +207,7 @@ module ForgeAcceptance
       case @command
       when "run" then finish(Acceptance.new(forge, @options).call)
       when "cleanup" then finish(Cleaner.new(forge).of(@options[:id]))
+      when "check" then finish(forge.check(@options[:credential]), green: "The token reaches #{forge.owner} only.")
       when "report"
         puts "Reported in #{Report.new(forge, @options[:repo]).call(@options[:run_url], summary)}"
         0
@@ -225,14 +227,20 @@ module ForgeAcceptance
         opts.on("--repo REPO") { |v| @options[:repo] = v }
         opts.on("--run-url URL") { |v| @options[:run_url] = v }
         opts.on("--summary FILE") { |v| @options[:summary] = v }
+        opts.on("--credential STATE", Forge::CREDENTIAL) { |v| @options[:credential] = v }
       end
     end
 
-    def finish(problems)
-      text = problems.empty? ? "Green.\n" : problems.map { |p| "- #{p}\n" }.join
+    # A passed check leaves the summary to the run.
+    def finish(problems, green: "Green.")
+      text = problems.empty? ? "#{green}\n" : problems.map { |p| "- #{p}\n" }.join
       puts text
-      File.write(@options[:summary], text) if @options[:summary]
+      write_summary(text) unless problems.empty? && @command == "check"
       problems.empty? ? 0 : 1
+    end
+
+    def write_summary(text)
+      File.write(@options[:summary], text) if @options[:summary]
     end
 
     # What the run wrote; a run that died before writing says so.

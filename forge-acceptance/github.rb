@@ -3,7 +3,8 @@
 require_relative "forge"
 
 module ForgeAcceptance
-  # GitHub through `gh api` (REST).
+  # GitHub through `gh api` (REST), with the token of the acceptance's GitHub App, installed on the
+  # organisation that is the owner and holds nothing but throwaway repos (spec #101).
   class GitHub < Forge
     CLI = "gh"
     # The one red job that is expected: a new ATOM's first push is a release moment, so the ATOM CI
@@ -19,9 +20,13 @@ module ForgeAcceptance
       "Publish the gem" => "the repo has no API key"
     }.freeze
     FINE = %w[success skipped neutral].freeze
+    # The App and the Actions secrets of thecore_devcontainer it mints its tokens from (#102, #104).
+    APP = "thecore-acceptance-nightly"
+    APP_SECRETS = "the Actions secrets ACCEPTANCE_APP_ID and ACCEPTANCE_APP_PRIVATE_KEY"
 
+    # The owner is the acceptance's organisation: its App's token is no user, so never user/*.
     def repos
-      all("user/repos?affiliation=owner,organization_member")
+      all("orgs/#{owner}/repos?type=all")
         .select { |r| r.fetch("full_name").split("/").first.casecmp?(owner) }
         .map { |r| Repo.new(name: r.fetch("name"), created_at: Time.parse(r.fetch("created_at"))) }
     end
@@ -36,6 +41,22 @@ module ForgeAcceptance
         problems, notes = done && run["conclusion"] != "success" ? red_jobs(name, run) : [[], []]
         Run.new(url: run.fetch("html_url"), done: done, problems: problems, notes: notes)
       end
+    end
+
+    # The token must be the App's (an installation token: a personal one could reach real repos) and
+    # reach no repo outside the owner, the organisation that holds only throwaway repos.
+    def check(credential)
+      problem = credential_problem(credential)
+      return [problem] if problem
+
+      names = all("installation/repositories", "repositories").map { |r| r.fetch("full_name") }
+      outside = names.reject { |n| n.split("/").first.casecmp?(owner) }
+      outside.empty? ? [] : ["the App #{APP} reaches repos outside #{owner}: #{outside.join(', ')}"]
+    rescue Error => e
+      # gh ends its message with the status: 401 for a token GitHub does not take (expired, revoked).
+      return ["GitHub refused the App token for #{owner}: #{e.message}"] if e.message.include?("HTTP 401")
+
+      ["the token is not a GitHub App installation token: #{e.message}"]
     end
 
     def open_issue(repo, title)
@@ -55,6 +76,15 @@ module ForgeAcceptance
     private
 
     # [problems, notes] of a run that did not end in success.
+    def credential_problem(credential)
+      case credential
+      when "missing" then "#{APP_SECRETS} are missing or empty: no App token was minted"
+      when "refused"
+        "GitHub refused the App credential (#{APP_SECRETS}): no token for #{owner}. Is the key still one of " \
+        "the App #{APP}'s, and is the App installed on #{owner}, on all its repos?"
+      end
+    end
+
     def red_jobs(name, run)
       red = all("repos/#{owner}/#{name}/actions/runs/#{run.fetch('id')}/jobs?filter=latest", "jobs")
             .reject { |job| FINE.include?(job["conclusion"]) }

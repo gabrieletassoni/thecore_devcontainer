@@ -1,12 +1,13 @@
 name: "Nightly forge acceptance"
 
 # Every night thecore-workspace, in the dev image built from this commit, creates a Workspace, an app
-# and an ATOM in throwaway repos (ws-acceptance-*, ws_acceptance_*) under gabrieletassoni; their first
-# workflow run must be green; the repos are deleted, also on failure (spec #76, #93). A red night opens
-# or comments on one needs-triage issue, and this repository is not released while the latest run is red.
-# Never on push or pull request: it uses ACCEPTANCE_GITHUB_TOKEN, a classic token of gabrieletassoni with
-# repo, workflow and delete_repo, and creates real repos. Without the secret a night is red, since it
-# proved nothing. See docs/agents/build-and-release.md, "Nightly forge acceptance".
+# and an ATOM in throwaway repos (ws-acceptance-*, ws_acceptance_*) of the organisation
+# thecore-acceptance; their first workflow run must be green; the repos are deleted, also on failure
+# (spec #76, #93, #101). A red night opens or comments on one needs-triage issue, and this repository is
+# not released while the latest run is red. Never on push or pull request: it creates real repos, with
+# one-hour tokens of the GitHub App thecore-acceptance-nightly, installed on that organisation only and
+# minted here from ACCEPTANCE_APP_ID and ACCEPTANCE_APP_PRIVATE_KEY. Without them a night is red, since
+# it proved nothing. See docs/agents/build-and-release.md, "Nightly forge acceptance".
 on:
   schedule:
     - cron: "30 4 * * *"
@@ -28,7 +29,7 @@ jobs:
       summary: ${{ steps.summary.outputs.summary }}
     env:
       ID: r${{ github.run_id }}a${{ github.run_attempt }}
-      OWNER: ${{ github.repository_owner }}
+      OWNER: thecore-acceptance
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,17 +37,6 @@ jobs:
 
       - name: Test the acceptance script
         run: bash test/forge-acceptance.sh
-
-      - name: Check the token
-        env:
-          GH_TOKEN: ${{ secrets.ACCEPTANCE_GITHUB_TOKEN }}
-        run: |
-          mkdir -m 777 "$RUNNER_TEMP/acceptance"
-          if [ -z "$GH_TOKEN" ] || ! login=$(gh api user --jq .login) || [ "$login" != "$OWNER" ]; then
-            echo "- The Actions secret ACCEPTANCE_GITHUB_TOKEN is missing, expired or not $OWNER's." \
-              | tee "$RUNNER_TEMP/acceptance/summary"
-            exit 1
-          fi
 
       # From this commit, thecore-common included, never pushed.
       - name: Build the dev image
@@ -56,11 +46,32 @@ jobs:
           docker build -f Dockerfile.dev --build-arg THECORE_VERSION=acceptance \
             --build-arg THECORE_IMAGE_VERSION="$DOCKERVERSION" -t dev-image:acceptance .
 
+      # Just before the run: a token lasts an hour. A missing or refused credential is named by the check.
+      - name: Mint the App token
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.ACCEPTANCE_APP_ID }}
+          private-key: ${{ secrets.ACCEPTANCE_APP_PRIVATE_KEY }}
+          owner: thecore-acceptance
+
+      - name: Check the token
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          CREDENTIAL: >-
+            ${{ (secrets.ACCEPTANCE_APP_ID == '' || secrets.ACCEPTANCE_APP_PRIVATE_KEY == '') && 'missing'
+            || (steps.app.outcome == 'success' && 'minted' || 'refused') }}
+        run: |
+          mkdir -m 777 "$RUNNER_TEMP/acceptance"
+          bin/forge-acceptance check --forge github --owner "$OWNER" --credential "$CREDENTIAL" \
+            --summary "$RUNNER_TEMP/acceptance/summary"
+
       # The Workspace's own Postgres image (the databases of the new app and ATOM), and the runner's gh:
       # in a Workspace gh comes from a devcontainer feature, the dev image has none.
       - name: Create the repos and wait for their first run
         env:
-          GH_TOKEN: ${{ secrets.ACCEPTANCE_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           postgres=$(sed -nE 's/^ *image: (postgres:[^ ]+).*/\1/p' workspace-template/generated/.devcontainer/docker-compose.yml)
           docker network create acceptance
@@ -74,12 +85,23 @@ jobs:
             dev-image:acceptance /checkout/bin/forge-acceptance run --forge github --owner "$OWNER" --id "$ID" \
             --public --summary /out/summary
 
-      # The script deletes them itself: this is for a run cancelled or killed before it could.
+      # The script deletes them itself: this is for a run cancelled or killed before it could, or one that
+      # outlived its token. Without a first token nothing was created.
+      - name: Mint a token for the cleanup
+        id: cleanup-app
+        if: always() && steps.app.outputs.token != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.ACCEPTANCE_APP_ID }}
+          private-key: ${{ secrets.ACCEPTANCE_APP_PRIVATE_KEY }}
+          owner: thecore-acceptance
+          permission-administration: write
+
       - name: Delete what is left
-        if: always()
+        if: always() && steps.app.outputs.token != ''
         env:
-          GH_TOKEN: ${{ secrets.ACCEPTANCE_GITHUB_TOKEN }}
-        run: '[ -z "$GH_TOKEN" ] || bin/forge-acceptance cleanup --forge github --owner "$OWNER" --id "$ID"'
+          GH_TOKEN: ${{ steps.cleanup-app.outputs.token }}
+        run: bin/forge-acceptance cleanup --forge github --owner "$OWNER" --id "$ID"
 
       - name: Keep the summary
         id: summary

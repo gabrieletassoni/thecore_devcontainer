@@ -21,7 +21,12 @@ module ForgeAcceptance
   #   open_issue(repo, title)          the open issue with exactly that title: its number, or nil
   #   create_issue(repo, title, body)  labelled ISSUE_LABEL; returns its URL
   #   comment_issue(repo, number, body)
+  #   check(credential)                before anything is created: the problems of the forge's token
+  #                                    ([] when it may run), credential one of CREDENTIAL
   class Forge
+    # What the workflow knows of the credential it was to mint: a secret is empty, the forge refused
+    # it, a token was minted.
+    CREDENTIAL = %w[missing refused minted].freeze
     ISSUE_LABEL = "needs-triage"
     PAGE = 100
     LOG_LINES = 60
@@ -30,6 +35,10 @@ module ForgeAcceptance
 
     def initialize(owner)
       @owner = owner
+    end
+
+    def check(_credential)
+      raise UsageError, "check is not for #{self.class::CLI}: its pipeline checks its own token"
     end
 
     private
