@@ -106,12 +106,10 @@ if [ -n "${DEV_IMAGE:-}" ]; then
   DEV=$DEV_IMAGE
 else
   DEV=thecore-test/identity-dev:$$; TAGS+=("$DEV")
-  # Dockerfile.dev's context: the repo, plus build/ the pre-build hook fills
-  # (a placeholder version where the hook did not run).
+  # Dockerfile.dev's context: the repo, without the submodule.
   CTX=$WORK/ctx; mkdir -p "$CTX"
   git ls-files -z --cached --others --exclude-standard | grep -zv '^submodules/' | xargs -0 cp --parents -t "$CTX"
   mkdir -p "$CTX/build"
-  [ -f build/thecore-version.txt ] && cp build/thecore-version.txt "$CTX/build/" || echo 0.0.0 > "$CTX/build/thecore-version.txt"
   # a thecore_generators version not on rubygems.org yet: the gem bin/thecore-generators-gem built
   cp build/thecore_generators-*.gem "$CTX/build/" 2> /dev/null || true
   echo "  building the dev image (Dockerfile.dev)..."
