@@ -4,8 +4,7 @@
 #
 # The app is mounted at /workspaces/app (thecore samples, "Create an App") or at
 # /workspaces/project/backend (the extension's scaffold), so it is the first
-# folder with a Gemfile under /workspaces/*/, then /workspaces/*/*/ - the same
-# lookup order thecore-motd.sh uses for its marker. With none found (nothing
+# folder with a Gemfile under /workspaces/*/, then /workspaces/*/*/. With none found (nothing
 # mounted yet) it prints /workspaces/project/backend, the old fixed path.
 # THECORE_WORKSPACES_DIR exists for the tests (test/thecore-app-dir.sh).
 

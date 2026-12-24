@@ -52,7 +52,6 @@ jobs:
       - name: Build the dev image
         run: |
           source bin/version.sh
-          mkdir -p build && echo 0.0.0 > build/thecore-version.txt
           docker build -f Dockerfile.common -t gabrieletassoni/thecore-common:acceptance .
           docker build -f Dockerfile.dev --build-arg THECORE_VERSION=acceptance \
             --build-arg THECORE_IMAGE_VERSION="$DOCKERVERSION" -t dev-image:acceptance .

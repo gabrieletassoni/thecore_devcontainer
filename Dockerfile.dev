@@ -93,11 +93,6 @@ RUN echo 'export THECORE_APP_DIR=$(thecore-app-dir.sh)' >> ~/.bashrc \
     && echo 'export BUNDLE_APP_CONFIG=$THECORE_APP_DIR/.bundle' >> ~/.bashrc \
     && echo "mkdir -p ~/.bundle && touch ~/.bundle/config" >> ~/.bashrc \
     && echo 'if [ -d "$THECORE_APP_DIR" ]; then mkdir -p "$THECORE_APP_DIR/.bundle" && touch "$THECORE_APP_DIR/.bundle/config"; fi' >> ~/.bashrc \
-    && echo 'thecore-motd.sh' >> ~/.bashrc \
     && bundle config set path /workspaces/project/backend/vendor/bundle
 
 WORKDIR /workspaces/project
-
-# The extension version the motd compares a scaffold with (scripts/thecore-motd.sh). The extension
-# itself is not bundled: it comes from the extension stores.
-COPY build/thecore-version.txt /etc/thecore/

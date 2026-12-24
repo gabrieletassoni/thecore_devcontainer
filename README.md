@@ -8,7 +8,7 @@ Builds and publishes Docker images that provide a standardized development and d
 |---|---|---|
 | `Dockerfile.runtime` | [`gabrieletassoni/thecore-runtime`](https://hub.docker.com/repository/docker/gabrieletassoni/thecore-runtime) | Slim runtime base: only what a running app needs, no compiler or dev tools |
 | `Dockerfile.common` | [`gabrieletassoni/thecore-common`](https://hub.docker.com/repository/docker/gabrieletassoni/thecore-common) | Full base for build, CI and development: Ruby 3.3 (same patch), build tools, system libraries, shared scripts |
-| `Dockerfile.dev` | [`gabrieletassoni/vscode-devcontainers-thecore`](https://hub.docker.com/repository/docker/gabrieletassoni/vscode-devcontainers-thecore) | Full dev environment: Docker-in-Docker, Rails tools, VS Code extension |
+| `Dockerfile.dev` | [`gabrieletassoni/vscode-devcontainers-thecore`](https://hub.docker.com/repository/docker/gabrieletassoni/vscode-devcontainers-thecore) | Full dev environment: Docker CLI, Rails tools, `thecore-workspace` |
 | `Dockerfile.deploy` | [`gabrieletassoni/thecore`](https://hub.docker.com/repository/docker/gabrieletassoni/thecore) | Production image on `thecore-runtime`: Rails server + Solid Queue worker |
 
 Build order is always: **runtime → common → dev → deploy**.
@@ -37,7 +37,7 @@ docker login
 # Build individual images
 ./bin/build-runtime      # thecore-runtime
 ./bin/build-common       # thecore-common
-./bin/build-for-dev      # dev image (also packages the VS Code extension)
+./bin/build-for-dev      # dev image
 ./bin/build-for-deploy   # deploy image
 
 # Override Docker Hub username (default: gabrieletassoni)

@@ -119,7 +119,7 @@ Each image is tagged `:latest`, `:MAJOR`, and `:MAJOR.YEAR.MONTH.DAY`.
 
 - All build scripts use `#!/bin/bash -e` (exit on first error); the tests under `test/` use `#!/bin/bash` + `set -euo pipefail`.
 - `bin/build-image` is the only caller of `bin/version.sh` and `bin/docker-push.sh`; individual build scripts no longer source these directly.
-- Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/extension-version.sh` (finds the VS Code extension in `submodules/*/` and writes its version to `build/thecore-version.txt`, and removes a locally built thecore_generators gem, `bin/thecore-generators-gem`'s, so a pushed image only takes the published one, #92; the extension itself is not packaged or bundled, #79).
+- Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/published-gem.sh` (removes a locally built thecore_generators gem, `bin/thecore-generators-gem`'s, so a pushed image only takes the published one, #92; the extension itself is not packaged or bundled, #79).
 - All `docker build` commands pass `--build-arg THECORE_VERSION="${MAJOR}"` (enforced inside `bin/build-image`).
 
 ---
@@ -202,7 +202,7 @@ Builds and pushes a Ruby gem:
   - Gems installed to `vendor/bundle` inside workspace
   - Prompt shows git branch + app version
 - `WORKDIR /workspaces/project`
-- Copies `build/thecore-version.txt` → `/etc/thecore/` (the motd's extension version); no bundled `thecore.vsix`
+- Knows nothing of the VS Code extension: no bundled `thecore.vsix`, no version comparison
 
 ### `Dockerfile.deploy` (Production)
 - From `gabrieletassoni/thecore-runtime:${THECORE_VERSION}`: no compiler, so app images build in two stages (`docker/Dockerfile`)
@@ -249,9 +249,8 @@ Optional: `ADMIN_PASSWORD`, the first admin's password. If `ADMIN_PASSWORD` is u
   1. Docker Hub login
   2. Checkout with submodules
   3. Docker Buildx setup
-  4. Node.js 22 + `vsce` install (for extension packaging)
-  5. `./bin/build` (builds + pushes all four images, runtime first)
-  6. GitHub Release creation using `$DOCKERVERSION` (skips if already exists)
+  4. `./bin/build` (builds + pushes all four images, runtime first)
+  5. GitHub Release creation using `$DOCKERVERSION` (skips if already exists)
 
 ---
 

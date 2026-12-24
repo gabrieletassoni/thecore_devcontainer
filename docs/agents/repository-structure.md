@@ -23,12 +23,12 @@ thecore_devcontainer/
 │   ├── build-runtime       # Delegates to build-image (thecore-runtime)
 │   ├── build-image         # Deep module: owns tagging, DOCKERUSER, build-arg, push
 │   ├── build-common        # Delegates to build-image (thecore-common)
-│   ├── build-for-dev       # Delegates to build-image (dev image + extension version hook)
+│   ├── build-for-dev       # Delegates to build-image (dev image + published-gem hook)
 │   ├── build-for-deploy    # Delegates to build-image (thecore deploy image)
 │   ├── forge-acceptance    # Nightly forge acceptance: throwaway repos on a real forge, their first run green, deleted (#93); the flow is in forge-acceptance/
 │   ├── thecore-generators-gem # Builds an unpublished thecore_generators gem from a checkout into build/, for local builds of Dockerfile.dev (#92)
 │   ├── hooks/
-│   │   └── extension-version.sh  # Pre-build hook: the extension's version → build/thecore-version.txt (no .vsix bundled, #79)
+│   │   └── published-gem.sh      # Pre-build hook: no locally built thecore_generators gem in a published image (#92)
 │   ├── version.sh          # Exports versioning variables (sourced only by build-image)
 │   └── docker-push.sh      # Pushes built images to Docker Hub (sourced only by build-image)
 ├── docker/                 # Production runtime configs
@@ -55,8 +55,7 @@ thecore_devcontainer/
 │   ├── thecore-workspace-render.sh # Renders workspace-template/ into a Workspace: generated parts rewritten, owned parts created once (spec #75)
 │   ├── thecore-workspace-db.sh # create|drop|reset|prune an app's, ATOM's or worktree's <base>_dev/_test databases on the Workspace's Postgres (spec #75)
 │   ├── thecore-linked-prompt.sh # ` linked` in the dev image's prompt inside an app linked to local ATOMs (#89)
-│   ├── thecore-app-dir.sh  # Prints the mounted app's folder (/workspaces/app or /workspaces/project/backend); used by ~/.bashrc (Dockerfile.dev)
-│   └── thecore-motd.sh     # Warns on shell login if the project's .devcontainer predates this image's extension version; called from ~/.bashrc (Dockerfile.dev)
+│   └── thecore-app-dir.sh  # Prints the mounted app's folder (/workspaces/app or /workspaces/project/backend); used by ~/.bashrc (Dockerfile.dev)
 ├── os/                     # APT/dpkg config copied into images
 │   ├── 02nocache           # Disables APT caching
 │   └── 01_nodoc            # Skips doc installation via dpkg, keeps copyright files

@@ -26,14 +26,14 @@ docker login
 # Build individual images
 ./bin/build-runtime      # thecore-runtime
 ./bin/build-common       # thecore-common
-./bin/build-for-dev      # vscode-devcontainers-thecore (also packages VS Code extension)
+./bin/build-for-dev      # vscode-devcontainers-thecore
 ./bin/build-for-deploy   # thecore
 
 # Override Docker Hub username (default: gabrieletassoni)
 DOCKERUSER=myorg ./bin/build
 ```
 
-All four entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]`, which owns tagging (`:latest`, `:MAJOR`, `:DOCKERVERSION`), `DOCKERUSER`, and push mechanics. The dev image's pre-build hook `bin/hooks/extension-version.sh` finds the VS Code extension in `submodules/*/` (looks for `extension.js`) and writes its version to `build/thecore-version.txt` (the motd's comparison). The extension itself is not packaged or bundled in the image any more: it comes from the extension stores (#79).
+All four entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]`, which owns tagging (`:latest`, `:MAJOR`, `:DOCKERVERSION`), `DOCKERUSER`, and push mechanics. The dev image's pre-build hook `bin/hooks/published-gem.sh` removes a locally built thecore_generators gem from `build/`. The extension itself is not packaged or bundled in the image any more: it comes from the extension stores (#79).
 
 ### Creating a New Major Version
 
@@ -48,7 +48,7 @@ All four entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BU
 GitHub Actions (`.github/workflows/main.yml`) runs:
 - **Trigger**: Push to `release/3`, every night at 02:00 UTC (so the Trivy gate scans images with the latest Debian security fixes), or manually via `workflow_dispatch`
 - **Required secrets**: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`
-- **Steps**: Docker login → checkout with submodules → Node.js 22 + `vsce` setup → `./bin/build` → GitHub Release creation
+- **Steps**: Docker login → checkout with submodules → `./bin/build` → GitHub Release creation
 
 No additional configuration is needed beyond the secrets.
 
@@ -87,7 +87,7 @@ bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]
 - Sourcing `bin/version.sh` and `bin/docker-push.sh`
 - Pre-build hook invocation (optional third argument, run as a subprocess)
 
-Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/extension-version.sh`, which also removes a locally built thecore_generators gem from `build/` (below).
+Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/published-gem.sh`, which removes a locally built thecore_generators gem from `build/` (below).
 
 ### Docker Images
 
@@ -114,7 +114,7 @@ The script refuses a checkout of another version, and the pre-build hook of `bin
 
 ## Submodules
 
-The VS Code extension lives in `submodules/thecore_code_extension/` on branch `release/3` (currently at 3.10.0). The extension's `templates/setupDevContainer/devcontainer.json` includes devcontainer features for Node.js LTS, GitHub CLI, Git LFS, Python, and Graphviz (via `apt-packages`).
+The VS Code extension lives in `submodules/thecore_code_extension/` on branch `release/3`. No build reads it: the images don't know the extension's version (thecore_code_extension#55), and the extension has no devcontainer template.
 
 When cloning this repository, use:
 ```bash
