@@ -21,7 +21,7 @@ class CiChecksTest < Minitest::Test
 
   def checks(jobs)
     File.write(File.join(@dir, ".github/workflows/ci.yml"), "on:\n  push:\njobs:\n#{jobs}")
-    ThecoreWorkspace::CiChecks.of(@dir, "github")
+    ThecoreWorkspace::CiChecks.of(@dir)
   end
 
   def test_a_job_is_its_name_or_id
@@ -54,10 +54,12 @@ class CiChecksTest < Minitest::Test
   end
 
   def test_a_repo_with_no_workflow_is_an_error
-    assert_raises(ThecoreWorkspace::Error) { ThecoreWorkspace::CiChecks.of(@dir, "github") }
+    assert_raises(ThecoreWorkspace::Error) { ThecoreWorkspace::CiChecks.of(@dir) }
   end
 
   def test_gitlab_requires_the_pipeline
-    assert_equal ["pipeline"], ThecoreWorkspace::CiChecks.of(@dir, "gitlab")
+    target = ThecoreWorkspace::Forge::Target.new(kind: "gitlab", host: "gitlab.example.test", owner: "acme")
+
+    assert_equal ["pipeline"], ThecoreWorkspace::Forge.adapter(target).required_checks(@dir)
   end
 end

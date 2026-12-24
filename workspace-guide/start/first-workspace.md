@@ -21,7 +21,7 @@ What each part does:
 - `--user`: it runs as you, so the files are yours and not root's.
 - `-v` and `-w`: it sees the current folder, at the same path, and works in it.
 - `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`: the first commit is signed with your git identity.
-- `:3` is the Thecore major. The Workspace follows that major, on the branch `release/3`.
+- `:3` is the Thecore major. The Workspace follows that major, on the branch `release/3`, and its container is pinned to the exact version of the image you ran, until an [update](../maintaining/update.md).
 
 The name is also the name of the Workspace's containers: lowercase letters, digits, `-` and `_`.
 
@@ -44,7 +44,7 @@ rm -rf /tmp/my-workspace
 
 The second command makes the same Workspace again, only to create its repo on the forge, private, with the default branch and the protections already set ([What the forge gets](../creating/forge-setup.md)). The rest connects your folder to that repo. The first `docker run` could not do it: the dev image alone has no forge CLI, the opened Workspace has. On a GitLab of your own, give `--owner` the group's full URL, `https://<gitlab host>/<group>`.
 
-A private repo on GitHub needs a paid plan for the protections: [Private repos on GitHub](../creating/forge-setup.md#private-repos-on-github).
+A private repo on GitHub needs a paid plan for the protections, or the command refuses: [Private repos on GitHub](../creating/forge-setup.md#private-repos-on-github).
 
 A Workspace with no forge works too, on your machine only.
 

@@ -29,7 +29,7 @@ Host apps and ATOMs follow the branch `release/N` of the Workspace's major, comp
 
 | Files | Written by | You |
 | --- | --- | --- |
-| `.devcontainer/`, `CLAUDE.md`, `docs/guide/`, `.thecore-workspace-stamp.json`, the marked block in `.gitignore` | `thecore-workspace`, at every update | never edit them, nor add files there: an [update](../maintaining/update.md) refuses to run over an edited file, and removes an added one |
+| `.devcontainer/`, `CLAUDE.md`, `docs/guide/`, `.thecore-workspace-stamp.json`, the marked block in `.gitignore` | `thecore-workspace`, at every update | never edit them, nor add files there: an [update](../maintaining/update.md) refuses to run when it finds an edited file or an added one |
 | `WORKSPACE.md`, `WORKSPACE.compose.yml`, `WORKSPACE.packages`, `GLOSSARY.md`, `docs/adr/`, the rest of `.gitignore` | created once, then yours | edit and commit them in the umbrella; no command overwrites them |
 | `.devcontainer/.env` | the container, at every opening | your machine's values, never committed; you may add lines |
 | `apps/`, `atoms/`, `companions/` | the repos' own | as in any repo |

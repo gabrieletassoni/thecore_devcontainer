@@ -3,10 +3,9 @@
 require "yaml"
 
 module ThecoreWorkspace
-  # The checks a new repo's pull or merge requests must pass (Forge::Adapter#publish's
-  # `checks`): every job of the CI thecore_generators wrote for it. GitHub names
-  # each required check, so they are read from the generated workflow; GitLab
-  # requires the pipeline as a whole.
+  # The checks a new repo's pull requests must pass on GitHub, which names each one
+  # (Forge::GitHub#required_checks): every job of the CI thecore_generators wrote
+  # for it, read from the generated workflow.
   module CiChecks
     # The jobs of the ATOM CI line's reusable workflows that run on a pull
     # request, by name (thecore, atom-ci/v3): GitHub reports each one as
@@ -16,13 +15,10 @@ module ThecoreWorkspace
       "atom-ci.yml" => ["Versions", "Lint", "Test suite", "SBOM", "Security", "Practices", "Pins", "Licences"],
       "host-test.yml" => ["Versions", "Test suite"]
     }.freeze
-    PIPELINE = ["pipeline"].freeze
 
     module_function
 
-    def of(dir, forge)
-      return PIPELINE if forge == "gitlab"
-
+    def of(dir)
       files = Dir[File.join(dir, ".github/workflows/*.yml")]
       raise Error, "#{dir} has no .github/workflows/: thecore_generators wrote no CI for it" if files.empty?
 
