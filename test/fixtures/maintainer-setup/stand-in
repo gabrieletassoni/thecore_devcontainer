@@ -1,0 +1,238 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Stand-in for GitHub (REST API under /api, web pages under /web) and RubyGems (under /rubygems)
+# for test/maintainer-setup.sh: no real account, App, organisation or gem is touched. Answers only
+# what bin/maintainer-setup calls, with the status codes and JSON shapes of GitHub's REST
+# documentation and of rubygems.org's Api::V1::OIDC::RubygemTrustedPublishersController.
+# The web pages stand for what the maintainer does in a browser: opening the organisation page
+# creates the organisation, posting the App manifest creates the App and redirects with a code,
+# opening the installation page installs it.
+#
+# Usage: stand-in ROOT   (writes the port to ROOT/port, then serves until killed)
+# ROOT/scenario.json (optional): {"login": "<gh user>", "selection": "all"|"selected",
+#   "org_on_open": false (the maintainer does not create the organisation),
+#   "rubygems_keys": {"<key>": {"otp": "<code>"} | {"refuse": true} | {}},
+#   "publishers": {"<gem>": [<trusted_publisher payload>, ...]}  (already registered)}
+# ROOT/state.json: everything created, read by the test. ROOT/calls.jsonl: one line per request.
+
+require "json"
+require "openssl"
+require "socket"
+require "time"
+require "uri"
+
+ROOT = ARGV.fetch(0)
+SCENARIO = File.exist?("#{ROOT}/scenario.json") ? JSON.parse(File.read("#{ROOT}/scenario.json")) : {}
+STATE_FILE = "#{ROOT}/state.json"
+LOCK = Mutex.new
+USER_TOKEN = "gho_standin_user_token"
+GEM_FIELDS = %w[repository_owner repository_name workflow_filename environment workflow_repository_owner
+                workflow_repository_name].freeze
+
+def state
+  File.exist?(STATE_FILE) ? JSON.parse(File.read(STATE_FILE)) : { "secrets" => {}, "publishers" => SCENARIO["publishers"] || {} }
+end
+
+def save(data) = File.write(STATE_FILE, JSON.pretty_generate(data))
+
+Response = Struct.new(:status, :body, :headers)
+
+def json(status, body = nil, headers = {})
+  Response.new(status, body.nil? ? "" : JSON.generate(body), { "Content-Type" => "application/json" }.merge(headers))
+end
+
+def text(status, body, headers = {}) = Response.new(status, body, { "Content-Type" => "text/plain" }.merge(headers))
+
+def b64url_decode(str) = (str + ("=" * ((4 - (str.length % 4)) % 4))).tr("-_", "+/").unpack1("m")
+
+# A GitHub App JWT signed with the App's key, issued by the App's id, not expired.
+def valid_jwt?(auth, app)
+  head, body, sig = auth.to_s.delete_prefix("Bearer ").split(".")
+  return false unless sig && app
+
+  key = OpenSSL::PKey::RSA.new(app["pem"])
+  claims = JSON.parse(b64url_decode(body))
+  key.verify("SHA256", b64url_decode(sig), "#{head}.#{body}") && claims["iss"].to_s == app["id"].to_s &&
+    claims["exp"].to_i > Time.now.to_i && claims["exp"].to_i - claims["iat"].to_i <= 600
+rescue StandardError
+  false
+end
+
+def github_api(method, path, req, data)
+  user_ok = req[:headers]["authorization"] == "Bearer #{USER_TOKEN}"
+  org = data["org"]
+  app = data["app"]
+  case [method, path]
+  in ["POST", %r{\A/app-manifests/([^/]+)/conversions\z}]
+    return json(404, { "message" => "Not Found" }) unless app && app["code"] == Regexp.last_match(1) && !app["converted"]
+
+    app["converted"] = true
+    json(201, app.slice("id", "slug", "pem", "permissions", "events", "client_id")
+                 .merge("owner" => { "login" => app["owner"], "type" => "Organization" },
+                        "client_secret" => "standin-client-secret", "webhook_secret" => nil))
+  in ["POST", %r{\A/app/installations/(\d+)/access_tokens\z}]
+    return json(401, { "message" => "A JSON web token could not be decoded" }) unless valid_jwt?(req[:headers]["authorization"], app)
+    return json(404, { "message" => "Not Found" }) unless data.dig("installation", "id").to_s == Regexp.last_match(1)
+
+    data["installation_token"] = "ghs_standin_installation_token"
+    json(201, { "token" => data["installation_token"], "expires_at" => (Time.now + 3600).utc.iso8601 })
+  in ["GET", "/installation/repositories"]
+    return json(401, { "message" => "Bad credentials" }) unless data["installation_token"] &&
+                                                               req[:headers]["authorization"] == "Bearer #{data['installation_token']}"
+
+    data["listed_with_installation_token"] = true
+    repos = (org&.fetch("repos", []) || []).map { |r| { "full_name" => "#{org['login']}/#{r}" } }
+    json(200, { "total_count" => repos.size, "repositories" => repos })
+  in ["DELETE", "/installation/token"]
+    return json(401, { "message" => "Bad credentials" }) unless data["installation_token"]
+
+    data["installation_token"] = nil
+    data["installation_token_revoked"] = true
+    json(204)
+  else
+    return json(401, { "message" => "Bad credentials" }) unless user_ok
+
+    github_user_api(method, path, req, data)
+  end
+end
+
+def github_user_api(method, path, req, data)
+  org = data["org"]
+  app = data["app"]
+  case [method, path]
+  in ["GET", "/user"]
+    json(200, { "login" => SCENARIO.fetch("login", "gabrieletassoni") }, { "X-OAuth-Scopes" => "gist, read:org, repo, workflow" })
+  in ["GET", %r{\A/user/memberships/orgs/([^/]+)\z}]
+    org && org["login"] == Regexp.last_match(1) ? json(200, { "role" => "admin", "state" => "active" }) : json(404, { "message" => "Not Found" })
+  in ["GET", %r{\A/orgs/([^/]+)\z}]
+    org && org["login"] == Regexp.last_match(1) ? json(200, { "login" => org["login"] }) : json(404, { "message" => "Not Found" })
+  in ["GET", %r{\A/orgs/([^/]+)/installations\z}]
+    return json(404, { "message" => "Not Found" }) unless org && org["login"] == Regexp.last_match(1)
+
+    list = data["installation"] ? [data["installation"]] : []
+    json(200, { "total_count" => list.size, "installations" => list })
+  in ["GET", %r{\A/apps/([^/]+)\z}]
+    app && app["slug"] == Regexp.last_match(1) ? json(200, { "id" => app["id"], "slug" => app["slug"] }) : json(404, { "message" => "Not Found" })
+  in ["GET", %r{\A/repos/([^/]+/[^/]+)/actions/secrets\z}]
+    names = data["secrets"].fetch(Regexp.last_match(1), {}).keys
+    json(200, { "total_count" => names.size, "secrets" => names.map { |n| { "name" => n } } })
+  in ["PUT", %r{\A/repos/([^/]+/[^/]+)/actions/secrets/([A-Z0-9_]+)\z}]
+    (data["secrets"][Regexp.last_match(1)] ||= {})[Regexp.last_match(2)] = JSON.parse(req[:body])["value"]
+    data["secret_writes"] = data.fetch("secret_writes", 0) + 1
+    json(201, {})
+  else
+    json(404, { "message" => "Not Found" })
+  end
+end
+
+def form_fields(body) = URI.decode_www_form(body.to_s).to_h
+
+def github_web(method, path, query, req, data)
+  case [method, path]
+  in ["GET", "/account/organizations/new"]
+    data["org"] ||= { "login" => "thecore-acceptance", "repos" => ["existing-repo"] } unless SCENARIO["org_on_open"] == false
+    text(200, "organisation page")
+  in ["POST", %r{\A/organizations/([^/]+)/settings/apps/new\z}]
+    return text(404, "no such organisation") unless data.dig("org", "login") == Regexp.last_match(1)
+
+    manifest = JSON.parse(form_fields(req[:body]).fetch("manifest"))
+    data["manifests"] = data.fetch("manifests", []) << manifest.merge("created_in" => Regexp.last_match(1))
+    data["app"] = { "id" => 424_242, "slug" => manifest["name"].downcase, "owner" => Regexp.last_match(1),
+                    "pem" => OpenSSL::PKey::RSA.new(2048).to_pem, "code" => "standin-code-#{rand(1_000_000)}",
+                    "permissions" => manifest["default_permissions"], "events" => manifest["default_events"],
+                    "public" => manifest["public"], "client_id" => "Iv23standin" }
+    location = "#{manifest['redirect_url']}?code=#{data['app']['code']}&state=#{query['state']}"
+    text(302, "", { "Location" => location })
+  in ["GET", %r{\A/apps/([^/]+)/installations/new\z}]
+    app = data["app"]
+    return text(404, "no such app") unless app && app["slug"] == Regexp.last_match(1)
+
+    data["installation"] = { "id" => 777, "app_id" => app["id"], "app_slug" => app["slug"], "target_type" => "Organization",
+                             "account" => { "login" => app["owner"] }, "permissions" => app["permissions"],
+                             "repository_selection" => SCENARIO.fetch("selection", "all") }
+    text(200, "installed")
+  else
+    text(404, "not found")
+  end
+end
+
+def rubygems(method, path, req, data)
+  key = SCENARIO.fetch("rubygems_keys", {})[req[:headers]["authorization"]]
+  return text(401, "Invalid credentials") unless key
+  return text(403, "This API key cannot perform the specified action on this gem.") if key["refuse"]
+  if key["otp"] && req[:headers]["otp"] != key["otp"]
+    return text(401, req[:headers]["otp"] ? "Your OTP code is incorrect. Please check it and retry." : "You have enabled multifactor authentication but no OTP code provided. Please fill it and retry.")
+  end
+
+  m = path.match(%r{\A/api/v1/gems/([^/]+)/trusted_publishers\z}) or return text(404, "not found")
+  gem = m[1]
+  list = (data["publishers"][gem] ||= [])
+  case method
+  when "GET"
+    json(200, list.each_with_index.map { |p, i| { "id" => i + 1, "trusted_publisher_type" => "OIDC::TrustedPublisher::GitHubAction", "trusted_publisher" => p } })
+  when "POST"
+    body = JSON.parse(req[:body])
+    return json(422, { "error" => "unsupported type" }) unless body["trusted_publisher_type"] == "OIDC::TrustedPublisher::GitHubAction"
+
+    pub = GEM_FIELDS.to_h { |f| [f, body["trusted_publisher"][f].to_s.empty? ? nil : body["trusted_publisher"][f]] }
+    return json(422, { "errors" => { "base" => ["publisher already exists"] } }) if list.include?(pub)
+
+    list << pub
+    json(201, { "id" => list.size, "trusted_publisher_type" => body["trusted_publisher_type"], "trusted_publisher" => pub })
+  else
+    text(404, "not found")
+  end
+end
+
+def route(req)
+  uri = URI(req[:target])
+  query = URI.decode_www_form(uri.query.to_s).to_h
+  LOCK.synchronize do
+    data = state
+    path = uri.path
+    res = if path.start_with?("/api/") then github_api(req[:method], path.delete_prefix("/api"), req, data)
+          elsif path.start_with?("/web/") then github_web(req[:method], path.delete_prefix("/web"), query, req, data)
+          elsif path.start_with?("/rubygems/") then rubygems(req[:method], path.delete_prefix("/rubygems"), req, data)
+          else text(404, "not found")
+          end
+    save(data)
+    File.open("#{ROOT}/calls.jsonl", "a") do |f|
+      f.puts JSON.generate({ "method" => req[:method], "path" => path, "status" => res.status })
+    end
+    res
+  end
+end
+
+def read_request(sock)
+  line = sock.gets or return
+  method, target = line.split
+  headers = {}
+  while (h = sock.gets) && h != "\r\n"
+    k, v = h.split(":", 2)
+    headers[k.strip.downcase] = v.strip
+  end
+  body = headers["content-length"] ? sock.read(headers["content-length"].to_i) : ""
+  { method: method, target: target, headers: headers, body: body }
+end
+
+server = TCPServer.new("127.0.0.1", 0)
+File.write("#{ROOT}/port.tmp", server.addr[1].to_s)
+File.rename("#{ROOT}/port.tmp", "#{ROOT}/port")
+loop do
+  sock = server.accept
+  Thread.new(sock) do |s|
+    req = read_request(s)
+    if req
+      res = route(req)
+      reason = { 200 => "OK", 201 => "Created", 204 => "No Content", 302 => "Found" }.fetch(res.status, "Error")
+      s.write("HTTP/1.1 #{res.status} #{reason}\r\n")
+      res.headers.merge("Content-Length" => res.body.bytesize.to_s, "Connection" => "close").each { |k, v| s.write("#{k}: #{v}\r\n") }
+      s.write("\r\n#{res.body}")
+    end
+  rescue StandardError => e
+    warn "stand-in: #{e.class}: #{e.message}"
+  ensure
+    s.close
+  end
+end

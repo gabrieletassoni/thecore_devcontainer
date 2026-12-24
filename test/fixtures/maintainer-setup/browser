@@ -1,0 +1,28 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# A fake browser for test/maintainer-setup.sh, standing in for the maintainer too: it does what each
+# page asks. Pages of the stand-in or of the command's own local server are opened (GET); a page
+# holding a form is submitted (POST of its fields to its action) and redirects are followed, as the
+# App manifest flow does. Any other page (RubyGems, Open VSX, Marketplace) is only noted.
+# Every URL opened is appended to $STANDIN_ROOT/opened.
+
+require "cgi"
+require "net/http"
+require "uri"
+
+File.open("#{ENV.fetch('STANDIN_ROOT')}/opened", "a") { |f| f.puts ARGV[0] }
+uri = URI(ARGV[0])
+exit 0 unless uri.host == "127.0.0.1"
+
+res = Net::HTTP.get_response(uri)
+5.times do
+  if res.is_a?(Net::HTTPRedirection)
+    res = Net::HTTP.get_response(URI(res["location"]))
+  elsif (form = res.body.to_s[/<form[^>]*action="([^"]+)"/, 1])
+    fields = res.body.scan(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/).to_h { |k, v| [k, CGI.unescapeHTML(v)] }
+    res = Net::HTTP.post_form(URI(CGI.unescapeHTML(form)), fields)
+  else
+    break
+  end
+end

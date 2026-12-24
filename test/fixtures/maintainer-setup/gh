@@ -1,0 +1,32 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# A fake `gh` for test/maintainer-setup.sh: `gh auth token [--hostname H]` prints the stand-in's user
+# token (FAKE_GH_AUTH=none: not logged in); `gh secret set NAME --repo R` reads the value from
+# standard input, as the real one does when no --body is given, and stores it in the stand-in
+# (STANDIN_URL). Every call is appended to $STANDIN_ROOT/gh-calls, without the value.
+
+require "json"
+require "net/http"
+
+File.open("#{ENV.fetch('STANDIN_ROOT')}/gh-calls", "a") { |f| f.puts ARGV.join(" ") }
+case ARGV[0, 2]
+when %w[auth token]
+  if ENV["FAKE_GH_AUTH"] == "none"
+    warn "no oauth token found for github.com"
+    exit 1
+  end
+  puts "gho_standin_user_token"
+when %w[secret set]
+  name = ARGV[2]
+  repo = ARGV[ARGV.index("--repo") + 1]
+  abort "fake gh: the value must come from standard input" if ARGV.include?("--body") || ARGV.include?("-b")
+  uri = URI("#{ENV.fetch('STANDIN_URL')}/api/repos/#{repo}/actions/secrets/#{name}")
+  req = Net::HTTP::Put.new(uri, "Authorization" => "Bearer gho_standin_user_token")
+  req.body = JSON.generate({ "value" => $stdin.read })
+  res = Net::HTTP.start(uri.host, uri.port) { |h| h.request(req) }
+  abort "fake gh: HTTP #{res.code}" unless res.code == "201"
+  puts "✓ Set Actions secret #{name} for #{repo}"
+else
+  abort "fake gh: unexpected call: #{ARGV.join(' ')}"
+end

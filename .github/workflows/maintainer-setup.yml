@@ -1,0 +1,25 @@
+name: "Maintainer setup"
+
+# Blocking test of bin/maintainer-setup (#102) against stand-ins for GitHub, RubyGems and the browser:
+# no real account, App, organisation or gem is touched. Standard library Ruby only: the runner's own Ruby.
+# See docs/agents/build-and-release.md, "Maintainer setup".
+on:
+  push:
+  pull_request:
+    branches: [release/3]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the guided setup
+        run: bash test/maintainer-setup.sh
