@@ -25,7 +25,8 @@ RUN export DEBIAN_FRONTEND=noninteractive \
 # rubygems.org; a version not published yet comes from a gem of exactly that version in build/, which
 # bin/thecore-generators-gem builds from a checkout (local and test builds only: the pre-build hook of
 # bin/build-image removes it, so a published image only ever holds the published gem).
-# `version` only gives COPY a source that always exists.
+# `version` only gives COPY a source that always exists; `build*` instead of `build` because a clean
+# checkout has no build/, and COPY fails on a missing folder that is named without a wildcard.
 #
 # RubyGems and Bundler 4.0.20 come from thecore-common. ruby-lsp is not a global gem, and the global
 # rubocop is only the generators': every app and ATOM lints with its own, or the CI line's.
@@ -33,7 +34,7 @@ RUN export DEBIAN_FRONTEND=noninteractive \
 # copy every gem file into a second layer (~105 MB, #79). Any user, vscode or the host user a
 # Workspace renames it to, can then install gems.
 ARG THECORE_GENERATORS_VERSION=3.24.0
-COPY version build/thecore_generators-*.gem /tmp/thecore-gems/
+COPY version build*/thecore_generators-*.gem /tmp/thecore-gems/
 RUN gem update rake \
     && gem install rails -v '~> 8.1.4' -v '>= 8.1.4.1' \
     && gem install foreman rufo \
