@@ -4,6 +4,8 @@ The commands that create repos can break without anybody changing them: a forge 
 
 It runs [in thecore_devcontainer](https://github.com/gabrieletassoni/thecore_devcontainer/actions/workflows/forge-acceptance.yml), never in your Workspace, and never touches your repos.
 
+The same check can also run on a GitLab, as a scheduled pipeline of a project there. If your forge has one, the Forge section of your [WORKSPACE.md](../../../WORKSPACE.md) is the place that says where; a red pipeline there means the same as below.
+
 ## Green
 
 The latest version of the tool creates repos whose first pipeline is green. That is all it says: your own apps are checked by their own pipelines and by `thecore-workspace test --all`.
