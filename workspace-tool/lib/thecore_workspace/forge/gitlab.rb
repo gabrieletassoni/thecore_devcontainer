@@ -19,16 +19,13 @@ module ThecoreWorkspace
         "glab"
       end
 
-      # Logged in to the host and the owner's namespace exists.
-      def check!
-        @namespace_id = api("GET", "namespaces/#{escape(target.owner)}").fetch("id")
-      rescue Error => e
-        raise Error, "no group or user '#{target.owner}' on #{target.host} that glab can see (is glab logged in " \
-                     "there? `glab auth login --hostname #{target.host}`): #{e.message}"
+      # GitLab requires the pipeline as a whole, not its jobs by name.
+      def required_checks(_dir)
+        ["pipeline"]
       end
 
       def create(name, public:)
-        check! unless @namespace_id
+        check!(public: public) unless @namespace_id
         project = api("POST", "projects", { "name" => name, "path" => name, "namespace_id" => @namespace_id,
                                             "visibility" => public ? "public" : "private" })
         @id = project.fetch("id")
@@ -57,6 +54,14 @@ module ThecoreWorkspace
       end
 
       private
+
+      # Logged in to the host and the owner's namespace exists.
+      def check_owner!(**)
+        @namespace_id = api("GET", "namespaces/#{escape(target.owner)}").fetch("id")
+      rescue Error => e
+        raise Error, "no group or user '#{target.owner}' on #{target.host} that glab can see (is glab logged in " \
+                     "there? `glab auth login --hostname #{target.host}`): #{e.message}"
+      end
 
       def escape(path)
         ERB::Util.url_encode(path)

@@ -21,7 +21,7 @@ thecore-workspace add-atom --new <gem> --summary "<one line>" --public    # publ
 ## 3. First steps in it
 
 ```bash
-git push                                    # the umbrella's commit, from the Workspace's root
+thecore-workspace sync                      # pushes the umbrella's commit
 cd atoms/<gem>
 bundle install
 (cd test/dummy && bin/rails db:prepare)

@@ -18,7 +18,7 @@ Options, when the defaults are not right:
 
 - `--forge github --owner <owner>` (or `gitlab`): put the repo somewhere else.
 - `--public`: make the repo public. It is private otherwise.
-- `--licence <SPDX id>`: the licence of the app's own code, `MIT` if you don't say. For a product you don't give away, use an identifier of your own, `LicenseRef-<name>-Proprietary`.
+- `--licence <SPDX id>`: the licence of the app's own code. If you don't say, it is `proprietary` for a private app and `MIT` for a public one.
 
 It takes a few minutes, and in one go it:
 
@@ -31,7 +31,7 @@ It takes a few minutes, and in one go it:
 ## 3. First steps in it
 
 ```bash
-git push                          # the umbrella's commit, from the Workspace's root
+thecore-workspace sync            # pushes the umbrella's commit
 cd apps/<app>
 bin/rails db:prepare
 bin/rails test

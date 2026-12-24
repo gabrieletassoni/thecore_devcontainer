@@ -27,14 +27,15 @@ module ThecoreWorkspace
     #   1. the flags: --forge github|gitlab and --owner <owner or group>, or
     #      --owner <the owner's or group's URL> (the forge then comes from the
     #      host: github.com is GitHub, any other host GitLab); a plain GitLab
-    #      owner is on $GITLAB_HOST, else gitlab.com;
+    #      owner is on the Workspace's own GitLab host (2 or 3), else on
+    #      $GITLAB_HOST, else gitlab.com;
     #   2. root's WORKSPACE.md, its Forge section's line `URL: <owner URL>`;
     #   3. root's origin remote (the umbrella's URL): its owner or group.
     # --forge alone, in a Workspace on that forge, means the Workspace's own
     # owner there (2 or 3). Returns nil when none names one (a local-only repo).
     def resolve(forge: nil, owner: nil, root: nil)
       own = owner ? nil : own_target(root)
-      return from_flags(forge, owner) if owner || (forge && own&.kind != forge)
+      return from_flags(forge, owner, root) if owner || (forge && own&.kind != forge)
 
       own
     end
@@ -47,7 +48,7 @@ module ThecoreWorkspace
       { "github" => GitHub, "gitlab" => GitLab }.fetch(target.kind).new(target)
     end
 
-    def from_flags(forge, owner)
+    def from_flags(forge, owner, root)
       unless forge.nil? || KINDS.include?(forge)
         raise UsageError, "unknown forge '#{forge}': --forge takes #{KINDS.join(' or ')}"
       end
@@ -55,13 +56,18 @@ module ThecoreWorkspace
       return from_url(owner, kind: forge) if url?(owner)
       raise UsageError, "--owner #{owner} needs --forge github|gitlab, or give the owner's URL" unless forge
 
-      Target.new(kind: forge, host: default_host(forge), owner: owner.delete_prefix("/").delete_suffix("/"))
+      Target.new(kind: forge, host: default_host(forge, root), owner: owner.delete_prefix("/").delete_suffix("/"))
     end
 
-    # The host of a plain owner: github.com, or $GITLAB_HOST (glab's own
-    # variable), else gitlab.com.
-    def default_host(kind)
-      kind == "github" ? GITHUB_HOST : ENV.fetch("GITLAB_HOST", "gitlab.com").sub(%r{\Ahttps?://}, "").chomp("/")
+    # The host of a plain owner: github.com; for GitLab the Workspace's own, when
+    # it is on one, else $GITLAB_HOST (glab's own variable), else gitlab.com.
+    def default_host(kind, root)
+      return GITHUB_HOST if kind == "github"
+
+      own = own_target(root)
+      return own.host if own&.kind == kind
+
+      ENV.fetch("GITLAB_HOST", "gitlab.com").sub(%r{\Ahttps?://}, "").chomp("/")
     end
 
     # The Forge section of WORKSPACE.md names the owner of new repos with a
