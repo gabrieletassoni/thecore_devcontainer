@@ -5,7 +5,7 @@
 # prefers it to rubygems.org: how the dev image is built, locally or in a test suite, with a
 # version that is not published yet (#92). Only the version Dockerfile.dev pins is accepted, so
 # the image never holds another one. A published image never uses it: bin/build-image's pre-build
-# hook (bin/hooks/extension-version.sh) removes it.
+# hook (bin/hooks/published-gem.sh) removes it.
 #
 # Builds with docker (the published dev image's Ruby; GEM_BUILD_IMAGE=<image> uses another), so
 # the host needs no Ruby. DOCKER="sudo docker" where the daemon needs it.
