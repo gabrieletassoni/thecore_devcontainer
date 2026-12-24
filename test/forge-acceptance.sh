@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test suite for bin/forge-acceptance, the nightly forge acceptance (#93), against the fake forge
+# Test suite for bin/forge-acceptance, the nightly forge acceptance (#93, #94), against the fake forge
 # (test/fixtures/fake-forge) and a stand-in for thecore-workspace: no real repo or issue is touched.
 # Usage: bash test/forge-acceptance.sh
 # Needs Ruby and git: on a host without Ruby run it in the dev image (docs/agents/testing.md).
@@ -134,6 +134,98 @@ rc=0; report https://example.test/run/2 "$WORK/missing" > /dev/null || rc=$?
 last=$(calls | tail -1)
 check "the next one comments on it (rc $rc)" bash -c '[[ "$0" == "POST repos/o/r/issues/1/comments "*run/2* ]]' "$last"
 check "saying so when the run left no summary" has "stopped before its checks" "$last"
+
+echo "=== GitLab ==="
+export GITLAB_HOST=https://forge.example.test
+# job <name> <status> <allow_failure>
+gl_job() { printf '{"id":9,"name":"%s","status":"%s","allow_failure":%s,"failure_reason":"script_failure"}' "$1" "$2" "$3"; }
+gl_red() { printf '{"polls":2,"conclusion":"failed","jobs":[{"id":1,"name":"atom-ci-lint","status":"success","allow_failure":false},{"id":2,"name":"atom-ci-publish","status":"skipped","allow_failure":false},%s]}' "$1"; }
+gl_forge() {
+  forge "$1" "$2"
+  local now; now=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+  cat > "$FAKE_FORGE_ROOT/state.json" <<JSON
+{"next_id":100,"projects":{
+ "1":{"id":1,"key":"dev/sandbox/precious","created_at":"2020-01-01T00:00:00.000Z"},
+ "2":{"id":2,"key":"dev/sandbox/ws-acceptance-notes","created_at":"2020-01-01T00:00:00.000Z"},
+ "3":{"id":3,"key":"dev/sandbox/ws_acceptance_r1a1_atom","created_at":"2020-01-01T00:00:00.000Z"},
+ "4":{"id":4,"key":"dev/sandbox/ws-acceptance-r2a1","created_at":"$now"},
+ "5":{"id":5,"key":"dev/sandbox/ws-acceptance-r5a1","created_at":"2020-01-01T00:00:00.000Z","marked_for_deletion_on":"2020-01-01"},
+ "6":{"id":6,"key":"dev/ws-acceptance-r3a1","created_at":"2020-01-01T00:00:00.000Z"}}}
+JSON
+}
+gl_run() { bin/forge-acceptance run --forge gitlab --owner dev/sandbox --id r12a1 --poll 0 --summary "$WORK/summary" "$@" 2>&1; }
+gl_repos() { ruby -rjson -e 'puts JSON.parse(File.read(ARGV[0]))["projects"].values.map { |p| p["key"] }.sort.join(" ")' "$FAKE_FORGE_ROOT/state.json"; }
+GL_KEPT="dev/sandbox/precious dev/sandbox/ws-acceptance-notes dev/sandbox/ws-acceptance-r2a1 dev/sandbox/ws-acceptance-r5a1 dev/ws-acceptance-r3a1"
+
+gl_forge "$GREEN" "$GREEN"
+rc=0; out=$(gl_run) || rc=$?
+check "green when both first pipelines are (rc $rc: $out)" [ "$rc" -eq 0 ]
+check "it runs new, add-app --new and add-atom --new in the group" [ "$(cat "$FAKE_FORGE_ROOT/commands")" = "\
+new ws-acceptance-r12a1 --forge gitlab --owner dev/sandbox
+add-app --new $APP --forge gitlab --owner dev/sandbox
+add-atom --new $ATOM --forge gitlab --owner dev/sandbox" ]
+check "the private ATOM's gem server is one that never resolves" [ "$(cat "$FAKE_FORGE_ROOT/gem-server")" = https://gems.example.invalid ]
+check "its projects and the old leftover are deleted, nothing else" [ "$(gl_repos)" = "$GL_KEPT" ]
+check "every call goes to \$GITLAB_HOST" lacks '"host":"gitlab.com"' "$(cat "$FAKE_FORGE_ROOT/calls.jsonl")"
+
+gl_forge "$GREEN" "$(gl_red "$(gl_job atom-ci-publish failed false),$(gl_job semgrep-sast failed true)")"
+rc=0; out=$(gl_run) || rc=$?
+check "a red job is red, a refused gem push too (rc $rc)" [ "$rc" -eq 1 ]
+check "only that job is named, not the allowed failure nor the skipped one" [ "$(cat "$WORK/summary")" = "- $ATOM: job atom-ci-publish: failed (script_failure)" ]
+check "the job's log is kept in the output" has "log of the red job in $ATOM" "$out"
+check "the projects are deleted" [ "$(gl_repos)" = "$GL_KEPT" ]
+
+gl_forge '{"polls":2,"conclusion":"failed","yaml_errors":"remote file not found","jobs":[]}' '{"polls":2,"conclusion":"skipped","jobs":[]}'
+rc=0; gl_run > /dev/null || rc=$?
+check "a pipeline with an invalid file and one that ran nothing are red (rc $rc)" [ "$rc $(sort "$WORK/summary")" = "1 \
+- $APP: the pipeline ended in failed with no red job: remote file not found
+- $ATOM: the pipeline ended in skipped with no red job" ]
+
+gl_forge '{"polls":null}' '{"polls":4,"error":2,"conclusion":"success","jobs":[]}'
+rc=0; gl_run --timeout 0 > /dev/null || rc=$?
+check "a pipeline that never ends is red at the timeout (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "no finished first run after 0 minutes" "$1"' "$rc" "$WORK/summary"
+check "and its projects are deleted" [ "$(gl_repos)" = "$GL_KEPT" ]
+
+gl_forge "$GREEN" "$GREEN"
+rc=0; out=$(FAKE_GITLAB_DELETION=delayed gl_run) || rc=$?
+check "where GitLab delays deletions, the projects are removed at once (rc $rc)" [ "$rc $(gl_repos)" = "0 $GL_KEPT" ]
+gl_forge "$GREEN" "$GREEN"
+rc=0; out=$(FAKE_GITLAB_DELETION=kept gl_run) || rc=$?
+check "where it forbids that, they are left marked, and said (rc $rc)" bash -c '[ "$0" -eq 0 ] && grep -q "$2 is marked for deletion" <<< "$1"' "$rc" "$out" "$APP"
+gl_forge "$GREEN" "$GREEN"
+rc=0; out=$(FAKE_GITLAB_UNDELETABLE=-r12a1-app gl_run) || rc=$?
+check "a project that cannot be deleted is red, named (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "$2 was NOT deleted" "$1"' "$rc" "$WORK/summary" "$APP"
+
+echo "=== GitLab's pipeline (forge-acceptance/gitlab-ci.yml) ==="
+CI_FILE=forge-acceptance/gitlab-ci.yml
+# The script of a job's section, as the runner gives it to the shell.
+ci_script() { ruby -ryaml -e 'y = YAML.load_file(ARGV[0]); puts (y[ARGV[1]] || {}).fetch(ARGV[2])' "$CI_FILE" "$1" "$2"; }
+# ci <job> <section>: runs it in $WORK/project, this checkout and the fakes in place of what before_script fetches.
+ci() {
+  (cd "$WORK/project" && CI_PIPELINE_ID=12 CI_JOB_ID=1 ACCEPTANCE_GROUP=dev/sandbox CI_PROJECT_PATH=dev/sandbox/acceptance \
+    CI_PIPELINE_URL=https://forge.example.test/p/12 bash -eo pipefail -c "$(cd "$REPO" && ci_script "$1" "$2")" 2>&1)
+}
+mkdir -p "$WORK/project"; ln -s "$REPO" "$WORK/project/.acceptance"
+check "its before_script is valid shell" bash -n <(ci_script .forge-acceptance before_script)
+image=$(sed -nE 's/^ *image: (postgres:[^ ]+).*/\1/p' workspace-template/generated/.devcontainer/docker-compose.yml)
+check "its Postgres is the Workspace's ($image)" grep -q "name: $image " "$CI_FILE"
+check "only a schedule or a person starts it" [ "$(ruby -ryaml -e 'puts YAML.load_file(ARGV[0])["workflow"]["rules"].map { |r| r["if"][/"(.+)"/, 1] }.join(" ")' "$CI_FILE")" = "schedule web" ]
+
+gl_forge "$GREEN" "$GREEN"
+rc=0; out=$(GITLAB_TOKEN= ci forge-acceptance script) || rc=$?
+check "without the token it is red and creates nothing (rc $rc)" bash -c '[ "$0" -eq 1 ] && [ ! -e "$1/commands" ] && grep -q ACCEPTANCE_GITLAB_TOKEN "$2"' "$rc" "$FAKE_FORGE_ROOT" "$WORK/project/acceptance-summary"
+rc=0; out=$(GITLAB_TOKEN=x STUB_FAIL=add-app ci forge-acceptance script) || rc=$?
+check "its script is a run in the group, red with its summary (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "add-app --new $2. failed" "$1"' "$rc" "$WORK/project/acceptance-summary" "$APP"
+printf '{"next_id":100,"projects":{"1":{"id":1,"key":"dev/sandbox/%s"},"2":{"id":2,"key":"dev/sandbox/precious"}}}' "$APP" > "$FAKE_FORGE_ROOT/state.json"
+rc=0; out=$(GITLAB_TOKEN=x ci forge-acceptance after_script) || rc=$?
+check "its after_script deletes that run's projects (rc $rc)" [ "$rc $(gl_repos)" = "0 dev/sandbox/precious" ]
+rc=0; out=$(ci forge-acceptance-report script) || rc=$?
+check "the report job opens the issue (rc $rc: $out)" bash -c '[ "$0" -eq 0 ] && [ "$(wc -l <<< "$1")" -eq 1 ]' "$rc" "$(calls | grep issues)"
+for text in "POST projects/dev%2Fsandbox%2Facceptance/issues " '"labels":"needs-triage"' https://forge.example.test/p/12 "failed"; do
+  check "the issue holds $text" has "$text" "$(calls)"
+done
+rc=0; out=$(ci forge-acceptance-report script) || rc=$?
+check "the next red night comments on it (rc $rc)" has "POST projects/dev%2Fsandbox%2Facceptance/issues/1/notes " "$(calls | tail -1)"
 
 echo "=== usage ==="
 for args in "" "run --forge github --owner o" "run --forge nope --owner o --id r1a1" "report --forge github --repo o/r" "nope --forge github"; do
