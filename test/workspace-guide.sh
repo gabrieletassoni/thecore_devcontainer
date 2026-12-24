@@ -31,6 +31,7 @@ for c in "${COMMANDS[@]}"; do
   intent=$(sed -n '3p' <<< "$("$TOOL" help "$c")" | sed 's/</\\</g')
   check "help --reference gives $c's intent from the command source" grep -qxF "$intent" <<< "$ref"
 done
+check "help --reference leaves a <placeholder> alone in a code span" grep -qF '`URL: https://<gem server>`' <<< "$ref"
 rc=0; "$TOOL" help --reference db > /dev/null 2>&1 || rc=$?
 check "help --reference takes no command (rc $rc)" [ "$rc" -eq 2 ]
 
@@ -121,6 +122,43 @@ expect_failure "a look-alike of an allowed host fails" \
   "link https://semver.org.example.com/ goes to a host" "echo '[x](https://semver.org.example.com/)' >> $g/README.md"
 expect_failure "a non-https scheme fails" "link mailto:someone@example.com is not an https link" \
   "echo '[x](mailto:someone@example.com)' >> $g/README.md"
+
+expect_failure "a link whose text wraps over two lines is checked, at its line" \
+  "daily-work/README.md:[0-9]+: link nowhere.md does not resolve" "printf '\nSee [a text that\nwraps](nowhere.md).\n' >> $g/daily-work/README.md"
+expect_failure "a wrapped link to a private host fails" \
+  "link https://git.acme.it/x goes to a host" "printf '\nSee [a text that\nwraps](https://git.acme.it/x).\n' >> $g/README.md"
+expect_failure "a link around an image is checked" "link gone.md does not resolve" "echo '[![x](README.md)](gone.md)' >> $g/README.md"
+expect_failure "a reference without its definition fails naming it" \
+  "README.md:[0-9]+: reference \[no-such-ref\] is not defined" "printf '\nSee [the page][no-such-ref].\n' >> $g/README.md"
+expect_failure "so does a collapsed one" "reference \[The page\] is not defined" "printf '\nSee [The page][].\n' >> $g/README.md"
+expect_failure "raw HTML fails naming the tag" \
+  "README.md:[0-9]+: raw HTML <a href=.*(only Markdown)" "echo '<a href=\"https://git.acme.it/x\">x</a>' >> $g/README.md"
+expect_failure "a placeholder outside a code span is raw HTML, which a reader would not see" "raw HTML <name>" "echo 'Run it for <name>.' >> $g/README.md"
+expect_failure "a private URL in a fenced block fails" "names https://git.acme.it/team/x, a host outside" \
+  "printf '\n1. a step\n\n   \`\`\`bash\n   git clone https://git.acme.it/team/x\n   \`\`\`\n' >> $g/README.md"
+expect_failure "a private URL in a code span fails" "names https://git.acme.it, a host outside" "echo 'Open \`https://git.acme.it\`.' >> $g/README.md"
+expect_failure "an SSH address in a fenced block fails" "names git.acme.it, a host outside" \
+  "printf '\n\`\`\`\ngit clone git@git.acme.it:team/x.git\n\`\`\`\n' >> $g/README.md"
+expect_failure "a private host name without a scheme fails, in prose too" "names git.acme.it, a host outside" "echo 'It is on git.acme.it today.' >> $t"
+n=$((n + 1)); cp -r "$CLEAN" "$WORK/allowed"
+cat >> "$WORK/allowed/$g/README.md" <<'MD'
+
+See [the first
+rule][first] and [First], on rubygems.org or gitlab.com.
+
+[first]: rules/first-rule.md
+
+```bash
+git clone https://git.example.com/team/repo && git clone git@git.example.test:team/repo.git
+gem push x-1.0.gem --host https://<gem server>   # <a href> here is text
+curl http://localhost:3000 "https://$HOST/x" https://github.com/<owner>
+```
+
+Write `https://<forge host>/<owner>` or `gems.example.com`; `</a>` in code is text. config.order.total and app.rb are no hosts.
+MD
+rc=0; out=$(bin/check-workspace-guide --root "$WORK/allowed" 2>&1) || rc=$?
+check "defined references, example hosts, placeholders and code are fine (rc $rc)" [ "$rc" -eq 0 ]
+[ "$rc" -eq 0 ] || echo "$out"
 
 echo
 echo "$PASS passed, $FAIL failed"

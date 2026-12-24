@@ -5,7 +5,7 @@ module ThecoreWorkspace
   # forms: the overview (`help`), one command (`help <command>`, `<command>
   # --help`), the Markdown section of the generated CLAUDE.md (`help
   # --markdown`) and the Workspace guide's command reference (`help
-  # --reference`). Nothing else describes the commands.
+  # --reference`). Its users read no other reference.
   module Reference
     module_function
 
@@ -40,9 +40,9 @@ module ThecoreWorkspace
       by_group(Command.all).each do |title, cmds|
         lines << "" << "### #{title}" << ""
         cmds.each do |c|
-          lines << "- `thecore-workspace #{c.usage}`: #{c.intent}"
-          lines << "  - When to use: #{c.use_when}"
-          lines << "  - Skill flows: #{c.flows}"
+          lines << "- `thecore-workspace #{c.usage}`: #{prose(c.intent)}"
+          lines << "  - When to use: #{prose(c.use_when)}"
+          lines << "  - Skill flows: #{prose(c.flows)}"
         end
       end
       lines.join("\n")
@@ -71,9 +71,9 @@ module ThecoreWorkspace
     end
 
     # Plain text as Markdown prose: a `<name>` placeholder must not read as an HTML tag,
-    # nor a backslash as an escape.
+    # nor a backslash as an escape. Code spans are left alone: nothing is escaped there.
     def prose(text)
-      text.gsub(/[\\<]/) { |char| "\\#{char}" }
+      text.gsub(/`[^`]*`|[\\<]/) { |match| match.start_with?("`") ? match : "\\#{match}" }
     end
 
     def by_group(commands)
