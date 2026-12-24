@@ -197,6 +197,10 @@ check "db create in an app creates its _dev and _test (rc $rc: $out)" \
 check "db create passes the DB script's output through" grep -q "created shop_app_dev" <<< "$out"
 rc=0; tw_in "$WS" db drop apps/shop-app > /dev/null 2>&1 || rc=$?
 check "db drop <folder> drops them (rc $rc)" bash -c '[ "$0" -eq 0 ] && [[ " $1 " != *" shop_app_"* ]]' "$rc" "$(dbs)"
+for a in create drop reset prune; do
+  rc=0; out=$(TW_OPTS=(-e PGHOST=127.0.0.1 -e PGUSER=postgres); tw_in "$WS/apps/shop-app" db "$a" 2>&1) || rc=$?
+  check "db $a with Postgres unreachable fails, with psql's message (rc $rc)" bash -c '[ "$0" -ne 0 ] && grep -q "127.0.0.1" <<< "$1"' "$rc" "$out"
+done
 rc=0; out=$(tw_in "$WS" db create 2>&1) || rc=$?
 check "db create at the umbrella root fails with the script's own message (rc $rc)" \
   bash -c '[ "$0" -ne 0 ] && grep -q "not inside an app" <<< "$1"' "$rc" "$out"

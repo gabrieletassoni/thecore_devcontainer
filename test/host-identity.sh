@@ -168,6 +168,12 @@ else fail "host identity: the derived image builds: $(tail -15 "$WORK/build.log"
 if build_derived thecore-test/identity-mac:$$ jappleseed 501 20 /Users/jappleseed; then
   ok "macOS-like identity: the derived image builds (gid 20 is taken in Debian)"
   check_container mac thecore-test/identity-mac:$$ jappleseed 501 20 /Users/jappleseed
+  # run again in one container: the same gid, then a free one, the group of the image left alone
+  rc=0; got=$("${DOCKER[@]}" run --rm thecore-test/identity-mac:$$ bash -c '
+    again() { sudo thecore-host-user.sh jappleseed 501 "$1" /Users/jappleseed > /dev/null && echo "$(id -g jappleseed) $(getent group 20 | cut -d: -f1)"; }
+    before=$(getent group 20); again 20 && [ "$(getent group 20)" = "$before" ] && again 4242' 2>&1 | tr '\n' ';') || rc=$?
+  check "macOS-like identity: the rename run again never touches the image's group with gid 20 (rc $rc, got: $got)" \
+    [ "$got" = "20 dialout;4242 dialout;" ]
 else fail "macOS-like identity: the derived image builds: $(tail -15 "$WORK/build.log")"; fi
 
 if build_derived thecore-test/identity-empty:$$ "" "" "" ""; then
