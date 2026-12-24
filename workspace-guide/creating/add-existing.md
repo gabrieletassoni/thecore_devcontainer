@@ -11,7 +11,7 @@ thecore-workspace add-app <the repo's URL>
 The repo must have the branch `release/N` of your Workspace's major. The command checks it out in `apps/<repo name>`, tells Bundler to keep its gems there, records it in the umbrella with a commit, and creates its two databases. Then:
 
 ```bash
-git push                      # the umbrella's commit
+thecore-workspace sync        # pushes the umbrella's commit
 cd apps/<app>
 bundle install
 bin/rails db:prepare

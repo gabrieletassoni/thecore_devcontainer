@@ -21,7 +21,8 @@ module ThecoreWorkspace
                         "database: bundle install, then db:create in the dummy app and rake test for an ATOM, " \
                         "db:prepare and rails test for an app. All suites run even when one fails; the " \
                         "summary has one line for each. The coverage floor is checked only by CI. With --all " \
-                        "a repo that is not checked out is named as not run."
+                        "a repo that is not checked out is named as not run and counted in the last line; the " \
+                        "exit code is only about the suites that ran."
 
       def options(opts)
         opts.on("--all", "Run every app's and every ATOM's suite") { @all = true }
@@ -64,9 +65,16 @@ module ThecoreWorkspace
         width = suites.map { |s| s.path.length }.max
         say "\n=== Summary ==="
         suites.each { |s| say "#{s.path.ljust(width)}  #{s.result}" }
+        say_not_run(suites.count(&:not_run?), suites.size)
         $stdout.flush
         failed = suites.select(&:failed?)
         raise Error, "failed: #{failed.map(&:path).join(', ')}" unless failed.empty?
+      end
+
+      def say_not_run(count, total)
+        return if count.zero?
+
+        say "#{count} of #{total} not run (git submodule update --init <path> checks one out)."
       end
     end
   end

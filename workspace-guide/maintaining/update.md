@@ -35,7 +35,7 @@ thecore-workspace test --all
 git push
 ```
 
-Tell the others: they run `git pull` in the umbrella and rebuild their container.
+Tell the others: they run `thecore-workspace sync` and rebuild their container.
 
 If the new version does not work for you, don't push. Go back with `git reset --hard HEAD~1`, as long as the update is still the last commit, and a rebuild, and open a ticket on [thecore_devcontainer](https://github.com/gabrieletassoni/thecore_devcontainer/issues).
 
@@ -70,6 +70,15 @@ Someone changed a generated file, and the update would lose that change. There i
    Git says `nothing to commit` when the change had never been committed. That is fine.
 
 Then run `update` again.
+
+The same happens for `.gitignore`, when the block marked `thecore-workspace` was edited: your own lines go outside it.
+
+```
+thecore-workspace: refusing to update: these files are not generated, and an update empties their folders:
+.devcontainer/setup.sh. [...]
+```
+
+Someone added a file in `.devcontainer/` or `docs/guide/`. Move what it does to its own place, as in point 2, and remove the file (`git rm`, and a commit, if it was committed). Files that git ignores, such as `.devcontainer/.env`, are left alone and stop nothing.
 
 ## Other messages
 

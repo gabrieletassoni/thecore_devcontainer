@@ -2,6 +2,7 @@
 
 require_relative "../add_repo"
 require_relative "../atom"
+require_relative "../atom_dependencies"
 require_relative "../gem_server"
 require_relative "../gemfile_pin"
 require_relative "../new_repo"
@@ -21,7 +22,8 @@ module ThecoreWorkspace
 
       describe name: "add-atom", group: :create, order: 30,
                usage: "add-atom <url> [--app <app>]... | add-atom --new <name> [--forge github|gitlab] " \
-                      "[--owner <owner or group>] [--public] [--summary <text>] [--description <text>]",
+                      "[--owner <owner or group>] [--public] [--with <atom>[,<atom>]... [--versions-from <app>]] " \
+                      "[--summary <text>] [--description <text>]",
                intent: "Add an ATOM to the Workspace under atoms/, tracking release/<N>, checked out once for " \
                        "every app: an existing one from its URL, optionally to apps' Gemfiles too, or a new " \
                        "one with --new.",
@@ -39,7 +41,12 @@ module ThecoreWorkspace
                         "With --new the ATOM is created first, by the thecore_generators this dev image pins " \
                         "(thecore:atom), and put on the forge exactly as add-app --new does (see help " \
                         "add-app). It touches no app's Gemfile: an app gets it later with --app, once a " \
-                        "version is published. <name> is the gem's name too, so '-' becomes '_'. The ATOM CI " \
+                        "version is published. <name> is the gem's name too, so '-' becomes '_'. --with names the " \
+                        "Thecore ATOMs it depends on (gem names, separated by commas): give them now, because " \
+                        "its gemspec and also its Dummy app are written for them, and a dependency added to the " \
+                        "gemspec later leaves a Dummy app that may not boot. Their versions, `~> X.Y`, are those " \
+                        "in the Gemfile.lock of the Workspace's only host app, or of apps/<app> with " \
+                        "--versions-from <app>, needed when there are several; no app is changed. The ATOM CI " \
                         "line publishes its gem: to rubygems.org with --public (repo and gem both public), " \
                         "else to the private gem server of WORKSPACE.md's Gem servers section, a line of its " \
                         "own there, `URL: https://<gem server>`. Publishing needs that server's API key in the " \
@@ -49,6 +56,12 @@ module ThecoreWorkspace
         super
         opts.on("--summary TEXT", "With --new: the gem's one-line summary") { |v| @summary = v }
         opts.on("--description TEXT", "With --new: the gem's longer description") { |v| @description = v }
+        opts.on("--with ATOMS", "With --new: the ATOMs it depends on, separated by commas") do |v|
+          (@with ||= []).concat(v.split(",").map(&:strip))
+        end
+        opts.on("--versions-from APP", "With --with: the host app whose Gemfile.lock gives their versions") do |v|
+          @versions_from = v
+        end
         opts.on("--app APP", "Also add the ATOM to apps/APP's Gemfile (repeatable)") do |app|
           (@apps ||= []) << app.delete_prefix("apps/").chomp("/")
         end
@@ -56,7 +69,10 @@ module ThecoreWorkspace
 
       private
 
-      def new_options = super.merge("--summary" => @summary, "--description" => @description)
+      def new_options
+        super.merge("--summary" => @summary, "--description" => @description, "--with" => @with,
+                    "--versions-from" => @versions_from)
+      end
 
       def public_help = "make the repo public and publish the gem to rubygems.org (default: private)"
 
@@ -65,7 +81,9 @@ module ThecoreWorkspace
 
       def check_new!
         raise UsageError, "--app is not for --new: creating an ATOM edits no app" unless apps.empty?
+        raise UsageError, "--versions-from is only for --with" if @versions_from && !@with
 
+        @dependencies = @with ? AtomDependencies.new(@root, @with, app: @versions_from).options : {}
         @gem_host = @public ? GemServer::RUBYGEMS : GemServer.private_host(@root)
       end
 
@@ -76,7 +94,8 @@ module ThecoreWorkspace
         Generators.atom(File.dirname(dir), name,
                         summary: summary, description: description,
                         author: identity["GIT_AUTHOR_NAME"], email: identity["GIT_AUTHOR_EMAIL"],
-                        url: "https://#{target.host}/#{target.owner}/#{name}", forge: target.kind, gem_host: @gem_host)
+                        url: "https://#{target.host}/#{target.owner}/#{name}", forge: target.kind, gem_host: @gem_host,
+                        **@dependencies)
       end
 
       def next_steps

@@ -19,14 +19,16 @@ module ThecoreWorkspace
                details: "<name> is the folder created in the current directory and the devcontainer's " \
                         "compose project: lowercase letters, digits, '-' and '_'. The folder must not exist " \
                         "or be empty. The first commit is yours: git's user.name and user.email, or " \
-                        "GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL.\n\n" \
+                        "GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL. The devcontainer is pinned to the exact " \
+                        "dev image version this tool comes from; update moves it.\n\n" \
                         "With --owner (and --forge, unless --owner is the full URL of the account or group " \
                         "on its forge), the Workspace also gets its umbrella repo <name> there, " \
                         "through gh or glab and their login: created (private unless --public), pushed, " \
                         "release/<N> as default branch, protected (changes through pull or merge requests, no " \
                         "approvals, no force push; Maintainers may also push directly, for sync), stable tags " \
-                        "X.Y.Z protected, and on GitHub secret scanning and push protection turned on. A plain " \
-                        "GitLab owner is on $GITLAB_HOST, else gitlab.com. If the forge step fails after the " \
+                        "X.Y.Z protected, and on GitHub secret scanning and push protection turned on. GitHub's free " \
+                        "plan protects public repos only: a private one is refused there before anything is written. " \
+                        "A plain GitLab owner is on $GITLAB_HOST, else gitlab.com. If the forge step fails after the " \
                         "Workspace was written, the local Workspace is kept and the error says what is missing."
 
       def options(opts)
@@ -56,14 +58,14 @@ module ThecoreWorkspace
 
       private
 
-      # The forge adapter of --forge/--owner, checked (logged in, owner found)
-      # before anything is written; nil for a local-only Workspace.
+      # The forge adapter of --forge/--owner, checked (logged in, owner found,
+      # plan good enough) before anything is written; nil for a local-only Workspace.
       def forge_adapter
         forge = Forge.resolve(forge: @forge, owner: @owner)
         raise UsageError, "--public needs --owner: it is about the forge's repo" if @public && !forge
         return nil unless forge
 
-        Forge.adapter(forge).tap(&:check!)
+        Forge.adapter(forge).tap { |adapter| adapter.check!(public: @public == true) }
       end
 
       def check_target!(target)
@@ -79,6 +81,7 @@ module ThecoreWorkspace
         FileUtils.mkdir_p(target)
         Git.run!(target, "init", "-q", "-b", "release/#{major}")
         files = Renderer.render(target, name, major)
+        DevImage.pin!(target, version, major) if DevImage.version?(version)
         Stamp.write(target, version: version, name: name, major: major, files: files)
         Git.run!(target, "add", "-A")
         Git.run!(target, "commit", "-q", "-m",

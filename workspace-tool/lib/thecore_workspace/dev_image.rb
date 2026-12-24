@@ -24,11 +24,31 @@ module ThecoreWorkspace
       "#{repository}:#{version}"
     end
 
+    # Whether version is one the registry can have: not a checkout's or a local
+    # build's (3.0.0.0-local).
+    def version?(version)
+      VERSION.match?(version)
+    end
+
+    # Pins the rendered devcontainer to that exact version: the Dockerfile's
+    # FROM default and the image compose passes to it both name the major's
+    # floating tag until then.
+    def pin!(root, version, major)
+      floating = /#{Regexp.escape(REPOSITORY)}:#{major}\b/
+      %w[.devcontainer/Dockerfile .devcontainer/docker-compose.yml].each do |rel|
+        file = File.join(root, rel)
+        text = File.read(file)
+        raise Error, "#{rel} names no #{REPOSITORY}:#{major} to pin" unless text.match?(floating)
+
+        File.write(file, text.gsub(floating, reference(version)))
+      end
+    end
+
     # The newest published version of the major: the highest numeric tag
     # starting with "<major>." (floating tags such as 3 and latest are not
     # versions).
     def latest(major)
-      versions = tags.select { |t| VERSION.match?(t) && t.split(".").first.to_i == major }
+      versions = tags.select { |t| version?(t) && t.split(".").first.to_i == major }
       raise Error, "no published version of Thecore #{major} in #{repository}'s tags" if versions.empty?
 
       versions.max_by { |v| v.split(".").map(&:to_i) }
