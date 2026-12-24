@@ -18,12 +18,14 @@ services:
     # The Workspace is mounted by devcontainer.json at the host's own path; the
     # host logins at their own paths too (HOME is the host's: the devcontainer
     # CLI runs compose on the host). host-logins.sh (initializeCommand) creates
-    # the missing ones.
+    # the missing ones. ~/.config/git holds the files ~/.gitconfig includes (one
+    # per account): VS Code copies ~/.gitconfig itself, never what it includes.
     volumes:
       - { type: bind, source: "${HOME}/.claude", target: "${HOME}/.claude" }
       - { type: bind, source: "${HOME}/.claude.json", target: "${HOME}/.claude.json" }
       - { type: bind, source: "${HOME}/.config/gh", target: "${HOME}/.config/gh" }
       - { type: bind, source: "${HOME}/.config/glab-cli", target: "${HOME}/.config/glab-cli" }
+      - { type: bind, source: "${HOME}/.config/git", target: "${HOME}/.config/git", read_only: true }
       - { type: bind, source: "${HOME}/.ssh", target: "${HOME}/.ssh", read_only: true }
       - { type: bind, source: "${HOME}/.docker/config.json", target: "${HOME}/.docker/config.json" }
     # The Workspace's Postgres: libpq (psql, the pg gem) reads these, and the

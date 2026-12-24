@@ -7,7 +7,7 @@ How a repo joins the Workspace. All these commands run in the Workspace's termin
 - [Create an ATOM](new-atom.md): `thecore-workspace add-atom --new`.
 - [What the forge gets](forge-setup.md): where a new repo goes, and how it is set up there.
 
-Never create an app or an ATOM by hand with `rails new`: the commands give it the CI, the licence, the database names and the protections every repo has. In VS Code, the Thecore extension's **Create an App** and **Create an ATOM** run the same commands.
+Never create an app or an ATOM by hand with `rails new`: the commands give it the CI, the licence, the database names and the protections every repo has. In VS Code, the Thecore extension's **Create an App** and **Create an ATOM** run the same commands ([if it is missing](../annexes/vscode-extension.md)).
 
 Creating a whole new Workspace is in [Create the first Workspace](../start/first-workspace.md).
 

@@ -1,6 +1,6 @@
 # What the forge gets
 
-`thecore-workspace new --owner`, `add-app --new` and `add-atom --new` create the repo on the forge and set it up, through `gh` or `glab` and your login. You have nothing to click afterwards; this page is to know what was done, and to do the same by hand for an old repo.
+`thecore-workspace new --owner`, `add-app --new` and `add-atom --new` create the repo on the forge and set it up, through `gh` or `glab` and your login. With several GitHub accounts, [choose the one to use](../annexes/github-accounts.md#7-gh-with-several-accounts) first. You have nothing to click afterwards; this page is to know what was done, and to do the same by hand for an old repo.
 
 ## Where the repo goes
 
