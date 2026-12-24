@@ -48,11 +48,10 @@ DOCKER_BIN=$(command -v docker)
 mkdir -p "$WORK/bin"; printf '#!/bin/bash\nexec %s %s "$@"\n' "${DOCKER[*]:0:${#DOCKER[@]}-1}" "$DOCKER_BIN" > "$WORK/bin/docker"
 chmod +x "$WORK/bin/docker"
 
-# The build context: the repository's files as git sees them (tracked and new, not ignored), plus
-# the dev image's build/ input, which the pre-build hook reads from the submodule: a stand-in here.
+# The build context: the repository's files as git sees them (tracked and new, not ignored).
 CTX=$WORK/ctx; mkdir -p "$CTX"
 git ls-files -co --exclude-standard -z | tar --null -T - -cf - | tar -xf - -C "$CTX"
-mkdir -p "$CTX/build"; echo 0.0.0 > "$CTX/build/thecore-version.txt"
+mkdir -p "$CTX/build"
 # A thecore_generators version not on rubygems.org yet: the gem bin/thecore-generators-gem built.
 cp build/thecore_generators-*.gem "$CTX/build/" 2> /dev/null || true
 
@@ -181,8 +180,8 @@ lint=$(in_image "$DEV" 'ruby -e '"'"'gem "thecore_generators"; require "generato
   puts [["rubocop", f::RUBOCOP_VERSION], ["rubocop-rails", f::RUBOCOP_RAILS_VERSION]].all? { |n, v| Gem::Specification.find_all_by_name(n).map { |s| s.version.to_s } == [v] }'"'")
 if [ "$lint" = true ]; then ok "rubocop and rubocop-rails are the versions thecore_generators names"; else fail "rubocop pair: $lint"; fi
 if in_image "$DEV" 'ls /etc/thecore/*.vsix' > /dev/null; then fail "the bundled thecore.vsix is still there"; else ok "no bundled thecore.vsix"; fi
-if in_image "$DEV" 'test -s /etc/thecore/thecore-version.txt' > /dev/null; then ok "the extension version for the motd is kept"
-else fail "/etc/thecore/thecore-version.txt missing"; fi
+if in_image "$DEV" 'test -e /etc/thecore/thecore-version.txt || test -e /usr/bin/thecore-motd.sh || grep motd /home/vscode/.bashrc' > /dev/null; then fail "the check of the extension's version is still there"
+else ok "nothing compares the image with the extension's version"; fi
 if in_image "$DEV" 'test -x /usr/bin/thecore-host-user.sh && test -x /usr/bin/thecore-workspace-render.sh && test -d /usr/share/thecore/workspace-template && test -d /usr/share/thecore/workspace-guide' > /dev/null; then
   ok "the rename script, the renderer, the template and the guide are in place"
 else fail "rename script, renderer, template or guide missing"; fi
