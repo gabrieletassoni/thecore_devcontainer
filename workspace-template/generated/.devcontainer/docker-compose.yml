@@ -35,6 +35,10 @@ services:
       # System tests drive this remote browser; start it first (system-tests
       # profile below).
       SELENIUM_URL: http://selenium:4444
+      # The test LDAP server's passwords, of this checkout only: written by
+      # test-credentials.sh (initializeCommand) to .devcontainer/.env.
+      SYSTEM_TESTS_LDAP_ADMIN_PASSWORD: ${SYSTEM_TESTS_LDAP_ADMIN_PASSWORD:-}
+      SYSTEM_TESTS_LDAP_USER_PASSWORD: ${SYSTEM_TESTS_LDAP_USER_PASSWORD:-}
     depends_on:
       db:
         condition: service_healthy
@@ -68,19 +72,30 @@ services:
     image: selenium/standalone-chromium:4.54.0
     shm_size: 2gb
 
-  # dc=example,dc=com, admin cn=admin,dc=example,dc=com / admin, plus the user
-  # in ldap-users.ldif (loaded at the first start; --copy-service because the
-  # mounted file is read-only). Test-only credentials. Also reachable as
+  # dc=example,dc=com, admin cn=admin,dc=example,dc=com, plus the user in
+  # ldap-users.ldif, both with this checkout's random passwords (see app above):
+  # the user's goes into the LDIF at the start; without them the server refuses
+  # to start. The directory is filled at the first start only: after a change,
+  # recreate it with `up -d --renew-anon-volumes openldap`. Also reachable as
   # `ldap`, the host name the host apps' system tests use.
   openldap:
     profiles: [system-tests]
     image: osixia/openldap:1.5.0
-    command: --copy-service
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        [ -n "$$LDAP_ADMIN_PASSWORD" ] && [ -n "$$LDAP_USER_PASSWORD" ] \
+          || { echo "no SYSTEM_TESTS_LDAP_* passwords in .devcontainer/.env: rebuild the container" >&2; exit 1; }
+        ldif=/container/service/slapd/assets/config/bootstrap/ldif/custom # gone after the first start
+        [ ! -d "$$ldif" ] || sed "s/__SYSTEM_TESTS_LDAP_USER_PASSWORD__/$$LDAP_USER_PASSWORD/" /ldap-users.ldif > "$$ldif/50-users.ldif"
+        exec /container/tool/run
     environment:
       LDAP_DOMAIN: example.com
-      LDAP_ADMIN_PASSWORD: admin
+      LDAP_ADMIN_PASSWORD: ${SYSTEM_TESTS_LDAP_ADMIN_PASSWORD:-}
+      LDAP_USER_PASSWORD: ${SYSTEM_TESTS_LDAP_USER_PASSWORD:-}
     volumes:
-      - ./ldap-users.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-users.ldif:ro
+      - ./ldap-users.ldif:/ldap-users.ldif:ro
     networks:
       default:
         aliases: [ldap]

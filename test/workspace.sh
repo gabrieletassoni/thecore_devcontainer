@@ -189,6 +189,10 @@ fixture() {
   echo "# $1" > "$dir/README.md"
   printf 'Gemfile.lock\nlog/\ntmp/\n' > "$dir/.gitignore"
   printf 'source "https://rubygems.org"\ngem "rails", "~> 8.1.4"\ngem "pg"\n' > "$dir/Gemfile"
+  if [ "$2" = atom ]; then
+    mkdir -p "$dir/lib" && touch "$dir/lib/$1.rb"
+    printf 'Gem::Specification.new do |s|\n  s.name = "%s"; s.version = "1.0.0"; s.summary = s.name; s.authors = ["t"]; s.files = ["lib/%s.rb"]\nend\n' "$1" "$1" > "$dir/$1.gemspec"
+  fi
   if [ "$2" = atom ]; then rails_app "$dir/test/dummy" ../../../Gemfile; else rails_app "$dir" ../Gemfile; fi
   git -C "$dir" add . && git -C "$dir" -c user.name=t -c user.email=t@t commit -qm init
 }
@@ -201,7 +205,7 @@ fixture shop-app app; fixture crm app; fixture atom_one atom
 "${G[@]}" add -A && "${G[@]}" commit -qm "Workspace"
 mkdir -p "$WS/worktrees/shop-app-42" && touch "$WS/worktrees/shop-app-42/file" \
   "$WS/Gemfile.workspace" "$WS/Gemfile.workspace.lock" "$WS/.devcontainer/.env"
-check "the umbrella ignores worktrees/, .devcontainer/.env and the alternative Gemfile pair" \
+check "the umbrella ignores worktrees/, .devcontainer/.env and an alternative Gemfile pair at its root" \
   [ -z "$("${G[@]}" status --porcelain)" ]
 rm -f "$WS/Gemfile.workspace" "$WS/Gemfile.workspace.lock" "$WS/.devcontainer/.env"
 
@@ -262,6 +266,22 @@ check "the system-tests profile starts on demand (rc $rc: $(running))" \
   bash -c '[ "$1" -eq 0 ] && [[ " $0" == *" selenium "* && " $0" == *" openldap "* && " $0" == *" app "* ]]' "$(running)" "$rc"
 check "app reaches selenium and openldap (also as ldap) by name" \
   inside 'getent hosts selenium > /dev/null && getent hosts openldap > /dev/null && getent hosts ldap > /dev/null && [ "$SELENIUM_URL" = http://selenium:4444 ]'
+# the test LDAP server's passwords: random, per checkout, never in a committed file
+ldap_as() { # ldap_as <dn> <variable of app holding its password>
+  "${DOCKER[@]}" exec "$("${DOCKER[@]}" ps -q --filter "label=com.docker.compose.project=$NAME" --filter label=com.docker.compose.service=openldap)" \
+    ldapwhoami -x -H ldap://localhost -D "$1" -w "$(inside "echo \$$2")" 2>&1
+}
+for _ in $(seq 30); do ldap_as cn=admin,dc=example,dc=com SYSTEM_TESTS_LDAP_ADMIN_PASSWORD | grep -q "^dn:cn=admin" && break; sleep 1; done
+got=$(ldap_as cn=admin,dc=example,dc=com SYSTEM_TESTS_LDAP_ADMIN_PASSWORD || true)
+check "the LDAP admin logs in with the password app has ($got)" [ "$got" = "dn:cn=admin,dc=example,dc=com" ]
+got=$(ldap_as uid=ldap.user,ou=people,dc=example,dc=com SYSTEM_TESTS_LDAP_USER_PASSWORD || true)
+check "so does the test user ($got)" [ "$got" = "dn:uid=ldap.user,ou=people,dc=example,dc=com" ]
+ldap_passwords() { sed -n 's/^SYSTEM_TESTS_LDAP_[A-Z]*_PASSWORD=//p' "$WS/.devcontainer/.env" | tr '\n' ' '; }
+read -r LDAP_ADMIN LDAP_USER <<< "$(ldap_passwords)"
+check "both are random, different, in the ignored .env and nowhere else in the Workspace" bash -c '
+  [[ $1 =~ ^[0-9a-f]{32}$ && $2 =~ ^[0-9a-f]{32}$ && $1 != "$2" ]] && git -C "$0" check-ignore -q .devcontainer/.env && ! git -C "$0" grep -qE "$1|$2"' "$WS" "$LDAP_ADMIN" "$LDAP_USER"
+(cd "$WS" && bash .devcontainer/test-credentials.sh)
+check "test-credentials.sh run again keeps them" [ "$(ldap_passwords)" = "$LDAP_ADMIN $LDAP_USER " ]
 check "starting the profile left app as it was (same container)" bash -c '[ -n "$0" ] && [ "$0" = "$1" ]' "$APP_ID" "$(app_id)"
 check "WORKSPACE.compose.yml's variable reaches app" [ "$(inside 'echo $TW_EXTENSION_VARIABLE')" = from-workspace-compose ]
 check "WORKSPACE.packages' package is installed" inside 'dpkg -s hello > /dev/null && command -v hello > /dev/null'
@@ -295,6 +315,15 @@ check "Bundler has no global path: a folder without its own installs in GEM_HOME
 bundle_in() { inside "cd '$1' && bundle install --prefer-local --quiet 2>&1" >> "$WORK/bundle.log" 2>&1; }
 rc=0; for d in apps/shop-app apps/crm atoms/atom_one; do bundle_in "$d" || rc=$?; done
 check "the fixture apps' bundles install (rc $rc)" [ "$rc" -eq 0 ]
+
+# the alternative Gemfile pair where link really writes it, inside an app, whose
+# git the umbrella's .gitignore does not reach
+rc=0; out=$(inside 'thecore-workspace link atom_one --app shop-app 2>&1') || rc=$?
+check "link writes apps/shop-app/Gemfile.workspace and its lock (rc $rc: $(tail -3 <<< "$out" | tr '\n' ' '))" \
+  bash -c '[ "$0" -eq 0 ] && [ -f "$1/Gemfile.workspace" ] && [ -f "$1/Gemfile.workspace.lock" ]' "$rc" "$WS/apps/shop-app"
+check "git sees neither, in the app or in the umbrella" \
+  [ -z "$(git -C "$WS/apps/shop-app" status --porcelain)$("${G[@]}" status --porcelain --ignore-submodules=none -- apps/shop-app)" ]
+inside 'thecore-workspace unlink atom_one' > /dev/null || true
 
 # the tests' logs, where the container sees them (worktrees/ is ignored)
 LOGS=$WS/worktrees/.logs; mkdir -p "$LOGS"
