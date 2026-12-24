@@ -211,8 +211,8 @@ rm -f "$WS/Gemfile.workspace" "$WS/Gemfile.workspace.lock" "$WS/.devcontainer/.e
 
 # ── devcontainer up ───────────────────────────────────────────────────────────
 echo "=== devcontainer up ==="
-# A throwaway host HOME with logins to mount; ~/.config/glab-cli and
-# ~/.claude.json are missing on purpose (initializeCommand creates them).
+# A throwaway host HOME with logins to mount; ~/.config/glab-cli, ~/.config/git
+# and ~/.claude.json are missing on purpose (initializeCommand creates them).
 mkdir -p "$FAKE_HOME/.claude" "$FAKE_HOME/.config/gh" "$FAKE_HOME/.ssh" "$FAKE_HOME/.docker"
 echo marker > "$FAKE_HOME/.config/gh/hosts.yml"
 echo marker > "$FAKE_HOME/.ssh/known_hosts"
@@ -240,6 +240,16 @@ check "a file created inside is the host user's on the host" \
 check "the gh login is mounted at the same path" [ "$(inside 'cat ~/.config/gh/hosts.yml')" = marker ]
 ssh_rc=0; inside 'touch ~/.ssh/x' || ssh_rc=$?
 check "~/.ssh is mounted, read-only" [ "$(inside 'cat ~/.ssh/known_hosts')" = marker -a "$ssh_rc" -ne 0 ]
+# several git accounts on one machine (the guide's annexes/github-accounts.md): ~/.gitconfig, which
+# VS Code copies into the container, includes a file per account by folder, from ~/.config/git
+printf '[user]\n\temail = work@example.com\n' > "$FAKE_HOME/.config/git/work"
+git_rc=0; inside 'touch ~/.config/git/x' || git_rc=$?
+check "~/.config/git is mounted, read-only, and created on the host when missing" \
+  [ "$(inside 'cat ~/.config/git/work')" = "$(cat "$FAKE_HOME/.config/git/work")" -a "$git_rc" -ne 0 ]
+got=$(inside "printf '[user]\n\temail = me@example.com\n[includeIf \"gitdir:$WS/\"]\n\tpath = ~/.config/git/work\n' > ~/.gitconfig
+  git -C apps/shop-app config user.email; git init -q /tmp/elsewhere; git -C /tmp/elsewhere config user.email; rm ~/.gitconfig" | tr '\n' ' ')
+check "an account's git settings, included by folder, hold in a submodule and not elsewhere ($got)" \
+  [ "$got" = "work@example.com me@example.com " ]
 check "the glab login, ~/.claude, ~/.claude.json and ~/.docker/config.json are mounted" \
   inside 'test -d ~/.config/glab-cli && test -d ~/.claude && test -f ~/.claude.json && test -f ~/.docker/config.json'
 check "~/.config is the user's (mounts did not make it root's)" inside 'touch ~/.config/x'

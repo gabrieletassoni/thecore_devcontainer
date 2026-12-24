@@ -2,7 +2,7 @@
 
 Everything you develop with (Ruby, Rails, Postgres, Node, the forge CLIs, `thecore-workspace` itself) is in the Workspace's container. Your machine needs only four things: Docker, git, VS Code with the Dev Containers extension, and an account on the forge.
 
-Linux is the platform a Workspace is made for. macOS and Windows work through Docker Desktop, as best effort.
+Linux is the platform a Workspace is made for. macOS works through Docker Desktop, Windows through Docker Desktop or Docker inside WSL, both as best effort.
 
 ## Linux
 
@@ -23,7 +23,9 @@ Keep your Workspaces under your home folder, which Docker Desktop shares with it
 A Workspace lives inside WSL, never on a Windows drive: from a Windows path the container can't take your identity, and it is slow.
 
 1. **WSL 2** with a Linux distribution (`wsl --install` in PowerShell).
-2. **[Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)**, with [the WSL integration](https://docs.docker.com/desktop/features/wsl/) turned on for that distribution.
+2. **Docker**, one of the two, never both:
+   - **[Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)**, with its WSL 2 engine and [the WSL integration](https://docs.docker.com/desktop/features/wsl/) turned on for that distribution. Not with Docker VMM, its other engine: there Dev Containers can't reach Docker from WSL.
+   - **Docker Engine inside the distribution**, without Docker Desktop: [Docker in WSL](../annexes/docker-in-wsl.md).
 3. **git**, inside the distribution.
 4. **VS Code** on Windows, with the Dev Containers and [WSL](https://code.visualstudio.com/docs/remote/wsl) extensions.
 
@@ -42,7 +44,7 @@ git config --global user.name "Your Name"
 git config --global user.email "you@example.com"
 ```
 
-You need an account on the forge, with access to the repos you will work on. Your machine's git must be able to clone from it, by SSH or HTTPS, only if you [clone a Workspace](clone-a-workspace.md).
+You need an account on the forge, with access to the repos you will work on. Your machine's git must be able to clone from it, by SSH or HTTPS, only if you [clone a Workspace](clone-a-workspace.md). For SSH, see [SSH keys](../annexes/ssh-keys.md); with a personal and a work account, [Several GitHub accounts](../annexes/github-accounts.md).
 
 You don't have to install the forge CLIs, `gh` for GitHub and `glab` for GitLab: they are in the container, where you log in once ([Open a Workspace](open-a-workspace.md#3-log-in-once)). Which forge your Workspace uses is in the Forge section of its `WORKSPACE.md`.
 

@@ -2,7 +2,7 @@
 
 From an empty machine to a working Workspace.
 
-1. [Prerequisites](prerequisites.md): what to install on Linux, macOS or Windows.
+1. [Prerequisites](prerequisites.md): what to install on Linux, macOS or Windows. The [annexes](../annexes/README.md) have the details for Docker in WSL, SSH keys and several GitHub accounts.
 2. Get a Workspace, one of the two:
    - [Create the first Workspace](first-workspace.md): with Docker only, when there is none yet.
    - [Clone a Workspace](clone-a-workspace.md): when your team already has one, with only the repos you need.

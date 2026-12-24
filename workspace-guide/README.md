@@ -12,6 +12,7 @@ The guide is organised by task:
 - [Rules](#rules): the working rules every repo of a Workspace follows.
 - [By hand](by-hand/README.md): every skill flow, step by step, without AI.
 - [Reference](reference/README.md): every `thecore-workspace` command.
+- [Annexes](annexes/README.md): Docker in WSL, SSH keys, several GitHub accounts, the VS Code extension by hand.
 
 ## Rules
 
