@@ -19,6 +19,7 @@
 require "json"
 require "openssl"
 require "socket"
+require "time"
 require "uri"
 
 ROOT = ARGV.fetch(0)

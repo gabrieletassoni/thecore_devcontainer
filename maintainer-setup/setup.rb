@@ -196,7 +196,8 @@ module MaintainerSetup
         h.request(req)
       end
       Response.new(status: res.code.to_i, body: res.body.to_s, headers: res.to_hash)
-    rescue SocketError, SystemCallError, Net::OpenTimeout, Net::ReadTimeout, OpenSSL::SSL::SSLError => e
+    rescue SocketError, SystemCallError, IOError, Net::OpenTimeout, Net::ReadTimeout, Net::HTTPBadResponse,
+           OpenSSL::SSL::SSLError => e
       raise Error, "cannot reach #{uri.host}: #{e.class}"
     end
   end
