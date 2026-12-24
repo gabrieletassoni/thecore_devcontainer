@@ -1,6 +1,6 @@
 # Remove devcontainer containers left on a deleted network before compose starts them
 
-**Status**: accepted
+**Status**: accepted; the list of scaffolding sources is amended below (spec #75)
 
 On 2026-11-09 the devcontainer stopped starting, on every reopen and after a reboot, with:
 
@@ -26,3 +26,7 @@ The script is the same file, byte for byte, in every Thecore app and in the thre
 - After a network is deleted, the next open recreates the containers and runs `postCreateCommand` again (`bundle update` included), so that one start is slower.
 - Anything stored in a container's writable layer and not in a volume is lost with the container. Nothing in these devcontainers keeps state there.
 - The script relies on two labels: `devcontainer.local_folder` (VS Code's) and `com.docker.compose.project` (compose's). If a VS Code release renames the first one, the script silently does nothing and the original error comes back.
+
+## Amendment (2026-12-24): the Workspace template is the only scaffolding source
+
+The three scaffolding sources named above no longer carry the script: `thecore_code_extension`'s `templates/setupDevContainer/` and `thecore`'s `samples/devcontainer/` are gone, and `thecore_generators`'s `app_template.rb` writes no devcontainer. A Workspace gets the script from the one Workspace template: `Dockerfile.dev` copies this repo's canonical `.devcontainer/heal-stale-containers.sh` into it, and `thecore-workspace new`/`update` render it. Host apps that still have a devcontainer of their own keep their copy until their migration sweep moves them into a Workspace. The rest of the decision is unchanged: edit it here, run the test, copy it to those apps.

@@ -1,0 +1,24 @@
+# rubocop for thecore-workspace (standard library only, no Bundler):
+# test/workspace-tool.sh runs it from workspace-tool/ with a pinned rubocop (RUBOCOP_VERSION there).
+AllCops:
+  TargetRubyVersion: 3.3
+  NewCops: enable
+  SuggestExtensions: false
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+Layout/LineLength:
+  Max: 120
+Metrics/MethodLength:
+  Max: 20
+Metrics/AbcSize:
+  Max: 25
+# Commands that also say whether they did it: fetch, local_path!, fast_forward!.
+Naming/PredicateMethod:
+  AllowBangMethods: true
+  AllowedMethods: [call, fetch]
+# A command's `describe` is its help text, not code.
+Metrics/ClassLength:
+  CountAsOne: [method_call]
+Metrics/ParameterLists:
+  CountKeywordArgs: false

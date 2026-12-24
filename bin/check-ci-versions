@@ -3,10 +3,13 @@
 
 # Fails when this repository drifts from the ATOM CI line (thecore ADR 0011): every compose
 # service whose literal image is one the line pins (an ATOM_CI_*_IMAGE key, matched by image
-# name) must use exactly that image, and Dockerfile.common's `FROM ruby:<version>-…` must use
-# ATOM_CI_RUBY_VERSION. Services the line doesn't pin (port-forward, selenium, ldap, images from
-# ${VARIABLES}) are ignored. When the line pins Trivy (ATOM_CI_TRIVY_VERSION), every workflow step
-# that installs Trivy (aquasecurity/trivy-action or setup-trivy, unless skip-setup-trivy) must set
+# name) must use exactly that image, and the `FROM ruby:<version>-…` of both bases
+# (Dockerfile.common and Dockerfile.runtime) must use ATOM_CI_RUBY_VERSION. The Workspace
+# template's compose must have a `db` on ATOM_CI_POSTGRES_IMAGE. Services the line doesn't pin
+# (port-forward, selenium, ldap, images from ${VARIABLES}) are ignored. The job images and the
+# services of every GitLab CI file here (*gitlab-ci.yml) follow the same rule. When the line pins Trivy
+# (ATOM_CI_TRIVY_VERSION), every workflow step that installs Trivy
+# (aquasecurity/trivy-action or setup-trivy, unless skip-setup-trivy) must set
 # `version: v<that version>`; an aquasec/trivy image must be ATOM_CI_TRIVY_IMAGE, digest included.
 # See docs/agents/build-and-release.md.
 #
@@ -66,6 +69,38 @@ compose_files.each do |file|
   end
 end
 
+# [job, image] of every literal image a GitLab CI file names: the jobs' images and their services,
+# each a name or a map with `name`.
+def gitlab_images(config)
+  jobs = config.select { |_, spec| spec.is_a?(Hash) }
+  (jobs.to_a << ['(top level)', config]).flat_map do |job, spec|
+    [spec['image'], *Array(spec['services'])].map { |i| [job, i.is_a?(Hash) ? i['name'] : i] }
+  end.select { |_, image| image.is_a?(String) && !image.include?('$') }
+end
+
+Dir.glob('**/*gitlab-ci.{yml,yaml}', File::FNM_DOTMATCH, base: root)
+   .reject { |f| f.start_with?('.git/', 'submodules/') }.sort.each do |file|
+  gitlab_images(YAML.safe_load_file(File.join(root, file), aliases: true) || {}).each do |job, image|
+    key, expected = pinned[image_name(image)]
+    next if key.nil? || image == expected
+
+    drifts << "#{file}: job #{job} uses #{image}, the ATOM CI line pins #{key}=#{expected}"
+  end
+end
+
+# The Workspace template's Postgres (spec #75) is checked by the loop above; it must also be there,
+# a literal image, so that a ${VARIABLE} or a removed `db` can't slip past the check.
+template_compose = 'workspace-template/generated/.devcontainer/docker-compose.yml'
+postgres_key, postgres_image = pinned.values.find { |key, _| key == 'ATOM_CI_POSTGRES_IMAGE' }
+if postgres_image && File.exist?(File.join(root, template_compose))
+  services = (YAML.safe_load_file(File.join(root, template_compose), aliases: true) || {}).fetch('services', nil) || {}
+  image = services['db'].is_a?(Hash) ? services['db']['image'] : nil
+  unless image.is_a?(String) && image_name(image) == image_name(postgres_image)
+    drifts << "#{template_compose}: service db must use the ATOM CI line's #{postgres_key}=#{postgres_image} " \
+              "as a literal image, found #{image.inspect}"
+  end
+end
+
 trivy_version = versions['ATOM_CI_TRIVY_VERSION']
 if trivy_version
   Dir.glob('.github/workflows/*.{yml,yaml}', base: root).sort.each do |file|
@@ -90,14 +125,17 @@ if trivy_version
 end
 
 ruby_version = versions['ATOM_CI_RUBY_VERSION']
-dockerfile = File.join(root, 'Dockerfile.common')
-if ruby_version && File.exist?(dockerfile)
+# Both bases: the full one (build, CI, dev) and the slim runtime one (deploy) name the same patch.
+%w[Dockerfile.common Dockerfile.runtime].each do |name|
+  dockerfile = File.join(root, name)
+  next unless ruby_version && File.exist?(dockerfile)
+
   from = File.readlines(dockerfile, chomp: true).find { |l| l.start_with?('FROM ') }.to_s
   image_ruby = from[/\AFROM ruby:(\d+(?:\.\d+)*)/, 1]
-  if image_ruby != ruby_version
-    drifts << "Dockerfile.common: base image #{from.delete_prefix('FROM ')} has Ruby #{image_ruby || 'unknown'}, " \
-              "the ATOM CI line pins ATOM_CI_RUBY_VERSION=#{ruby_version}"
-  end
+  next if image_ruby == ruby_version
+
+  drifts << "#{name}: base image #{from.delete_prefix('FROM ')} has Ruby #{image_ruby || 'unknown'}, " \
+            "the ATOM CI line pins ATOM_CI_RUBY_VERSION=#{ruby_version}"
 end
 
 if drifts.empty?

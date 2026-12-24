@@ -35,14 +35,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Install vsce
-        run: npm install -g @vscode/vsce
-
       - name: Build and push to Docker Hub
         run: ./bin/build
 
@@ -58,6 +50,7 @@ jobs:
               --title "Release ${DOCKERVERSION}" \
               --latest \
               --notes "Docker images published to Docker Hub:
+          - \`gabrieletassoni/thecore-runtime:${DOCKERVERSION}\`
           - \`gabrieletassoni/thecore-common:${DOCKERVERSION}\`
           - \`gabrieletassoni/vscode-devcontainers-thecore:${DOCKERVERSION}\`
           - \`gabrieletassoni/thecore:${DOCKERVERSION}\`" \

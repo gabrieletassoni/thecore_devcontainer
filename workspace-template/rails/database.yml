@@ -1,0 +1,41 @@
+# The standard database.yml of Thecore host apps and ATOM dummy apps (spec #75).
+#
+# Development and test are named after the folder directly under a Workspace's
+# apps/, atoms/ or worktrees/ that holds this app (`-` turned into `_`):
+# apps/shop-app -> shop_app_dev, shop_app_test; atoms/my_atom/test/dummy ->
+# my_atom_test; worktrees/shop-app-42 -> shop_app_42_*. Outside a Workspace (CI,
+# a lone clone) the base is the git work tree's root folder. Rails appends its
+# own _N to the test name for parallel tests. Host and user come from libpq's
+# PGHOST/PGUSER (the Workspace devcontainer sets them).
+# Production takes only DATABASE_URL, which, when set, wins in every
+# environment as Rails does (CI, production).
+# thecore-workspace-db.sh (in the dev image) uses the same rule.
+<%
+  thecore_db_base = begin
+    dirs = [File.expand_path(Rails.root.to_s)]
+    dirs << File.dirname(dirs.last) until File.dirname(dirs.last) == dirs.last
+    in_workspace = dirs.find do |dir|
+      parent = File.dirname(dir)
+      %w[apps atoms worktrees].include?(File.basename(parent)) &&
+        File.file?(File.join(File.dirname(parent), "WORKSPACE.md"))
+    end
+    folder = in_workspace || dirs.find { |dir| File.exist?(File.join(dir, ".git")) } || dirs.first
+    File.basename(folder).tr("-", "_")
+  end
+%>
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
+
+development:
+  <<: *default
+  database: <%= thecore_db_base %>_dev
+
+test:
+  <<: *default
+  database: <%= thecore_db_base %>_test
+
+production:
+  <<: *default
+  url: <%= ENV["DATABASE_URL"] %>

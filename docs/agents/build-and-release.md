@@ -20,19 +20,20 @@ This is computed in `bin/version.sh` and exported as `$DOCKERVERSION`. Each imag
 # Prerequisite: docker login
 docker login
 
-# Build and push all three images
+# Build and push all four images (runtime, common, dev, deploy, in this order)
 ./bin/build
 
 # Build individual images
+./bin/build-runtime      # thecore-runtime
 ./bin/build-common       # thecore-common
-./bin/build-for-dev      # vscode-devcontainers-thecore (also packages VS Code extension)
+./bin/build-for-dev      # vscode-devcontainers-thecore
 ./bin/build-for-deploy   # thecore
 
 # Override Docker Hub username (default: gabrieletassoni)
 DOCKERUSER=myorg ./bin/build
 ```
 
-All three entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]`, which owns tagging (`:latest`, `:MAJOR`, `:DOCKERVERSION`), `DOCKERUSER`, and push mechanics. The VS Code extension is packaged via `bin/hooks/package-vscode-extension.sh`, which discovers any extension in `submodules/*/` (looks for `extension.js`) using `vsce`, outputting to `build/thecore.vsix`.
+All four entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]`, which owns tagging (`:latest`, `:MAJOR`, `:DOCKERVERSION`), `DOCKERUSER`, and push mechanics. The dev image's pre-build hook `bin/hooks/published-gem.sh` removes a locally built thecore_generators gem from `build/`. The extension itself is not packaged or bundled in the image any more: it comes from the extension stores (#79).
 
 ### Creating a New Major Version
 
@@ -47,21 +48,42 @@ All three entry points delegate to `bin/build-image IMAGE_NAME DOCKERFILE [PRE_B
 GitHub Actions (`.github/workflows/main.yml`) runs:
 - **Trigger**: Push to `release/3`, every night at 02:00 UTC (so the Trivy gate scans images with the latest Debian security fixes), or manually via `workflow_dispatch`
 - **Required secrets**: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`
-- **Steps**: Docker login → checkout with submodules → Node.js 22 + `vsce` setup → `./bin/build` → GitHub Release creation
+- **Steps**: Docker login → checkout with submodules → `./bin/build` → GitHub Release creation
 
 No additional configuration is needed beyond the secrets.
 
 `.github/workflows/trivy.yml` scans the published images after every successful build and fails the nightly run on findings; see `docs/agents/security-scanning.md`.
 
-`.github/workflows/ci-versions.yml` (every push, PRs to `release/3`, nightly at 03:00 UTC, manual) runs `test/ci-versions-drift.sh` and then `bin/check-ci-versions`, which fetches `ci/versions.yml` from the ATOM CI line (`gabrieletassoni/thecore`, branch `atom-ci/v3`, ADR 0011 there) from raw.githubusercontent.com and fails, naming the file, service and both versions, when a compose service's literal image is one the line pins (`ATOM_CI_*_IMAGE`, matched by image name: today `ATOM_CI_POSTGRES_IMAGE` against `docker/docker-compose.yml`'s `db`) with another tag, or when `Dockerfile.common`'s `FROM ruby:<version>` differs from `ATOM_CI_RUBY_VERSION`. Services the line doesn't pin (port-forward, selenium, ldap, `${VARIABLE}` images) are ignored. Once the line pins Trivy (`ATOM_CI_TRIVY_VERSION`, `ATOM_CI_TRIVY_IMAGE` by digest, thecore#52), every workflow step that installs Trivy (`aquasecurity/trivy-action` or `setup-trivy` without `skip-setup-trivy: true`, today `.github/workflows/trivy.yml`) must set `version: v<that version>` (the action installs Trivy by release, so a version, not a digest, is what can be held there), and a compose service on an `aquasec/trivy` image must be `ATOM_CI_TRIVY_IMAGE`, digest included (the same rule as every `ATOM_CI_*_IMAGE`); a line without the Trivy keys leaves Trivy unchecked. `scripts/image-sbom.sh` has no copy to check: it reads `ATOM_CI_TRIVY_IMAGE` from the line itself and refuses one without a digest. A bump on the line therefore turns this red until the same bump lands here. `ATOM_CI_VERSIONS_URL` overrides the source; `--versions FILE` (or `ATOM_CI_VERSIONS_FILE`) reads a local copy. `scripts/image-sbom.sh` reads the line's versions through the same two variables.
+`.github/workflows/ci-versions.yml` (every push, PRs to `release/3`, nightly at 03:00 UTC, manual) runs `test/ci-versions-drift.sh` and then `bin/check-ci-versions`, which fetches `ci/versions.yml` from the ATOM CI line (`gabrieletassoni/thecore`, branch `atom-ci/v3`, ADR 0011 there) from raw.githubusercontent.com and fails, naming the file, service and both versions, when a compose service's literal image is one the line pins (`ATOM_CI_*_IMAGE`, matched by image name: today `ATOM_CI_POSTGRES_IMAGE` against `docker/docker-compose.yml`'s `db` and the Workspace template's `workspace-template/generated/.devcontainer/docker-compose.yml` `db`, which must also exist with a literal image, spec #75) with another tag, or when the `FROM ruby:<version>` of either base (`Dockerfile.common`, `Dockerfile.runtime`) differs from `ATOM_CI_RUBY_VERSION`. The images and services of a GitLab CI file (`*gitlab-ci.yml`, today `forge-acceptance/gitlab-ci.yml`'s Postgres) follow the same rule. Services the line doesn't pin (port-forward, selenium, ldap, `${VARIABLE}` images) are ignored. Once the line pins Trivy (`ATOM_CI_TRIVY_VERSION`, `ATOM_CI_TRIVY_IMAGE` by digest, thecore#52), every workflow step that installs Trivy (`aquasecurity/trivy-action` or `setup-trivy` without `skip-setup-trivy: true`, today `.github/workflows/trivy.yml`) must set `version: v<that version>` (the action installs Trivy by release, so a version, not a digest, is what can be held there), and a compose service on an `aquasec/trivy` image must be `ATOM_CI_TRIVY_IMAGE`, digest included (the same rule as every `ATOM_CI_*_IMAGE`); a line without the Trivy keys leaves Trivy unchecked. `scripts/image-sbom.sh` has no copy to check: it reads `ATOM_CI_TRIVY_IMAGE` from the line itself and refuses one without a digest. A bump on the line therefore turns this red until the same bump lands here. `ATOM_CI_VERSIONS_URL` overrides the source; `--versions FILE` (or `ATOM_CI_VERSIONS_FILE`) reads a local copy. `scripts/image-sbom.sh` reads the line's versions through the same two variables.
+
+### Nightly forge acceptance
+
+`.github/workflows/forge-acceptance.yml` (nightly at 04:30 UTC and manual, never on push or pull request; spec #76, #93) proves on real GitHub that `thecore-workspace` creates working repos. It runs `test/forge-acceptance.sh`, checks the token, builds thecore-common and the dev image from the commit (never pushed), then, in a container of that image with the Workspace's Postgres and the runner's `gh`, runs `bin/forge-acceptance run`: `new`, `add-app --new` and `add-atom --new --public` into throwaway public repos of `gabrieletassoni`, waits up to 45 minutes for the app's and the ATOM's first run (the umbrella has no CI), and deletes the repos, also on failure. An `always()` step runs `cleanup` again for a killed run, and every run starts by deleting leftovers older than a day.
+
+- **Secret**: `ACCEPTANCE_GITHUB_TOKEN`, a classic personal access token of `gabrieletassoni` with `repo`, `workflow` and `delete_repo`. Missing, expired or another account's, the night is red: it proved nothing. The issue is written with the workflow's own `GITHUB_TOKEN` (`issues: write`, only in the `report` job).
+- **Names**: `ws-acceptance-r<run id>a<attempt>`, the same with `-app`, and `ws_acceptance_r<run id>a<attempt>_atom` (the tool turns an ATOM's `-` into `_`). The token can delete every repo of its owner, so the script deletes only a name that matches that whole shape (`Names::THROWAWAY`), under that owner.
+- **Public repos**: GitHub's free plan has no rulesets on private repos, so `--public`. A public ATOM's first push is also a release moment: the line's `Publish + Tag` job runs after every other job is green and stops at `Publish the gem`, since the throwaway repo has no API key (and must never get one: the gem would be published). That step failing alone in that job is the one red accepted; any other red job is a failure. The names are the line's (`atom-ci.yml`): move `GitHub::PUBLISH_JOB`/`PUBLISH_STEP` in `forge-acceptance/github.rb` with them.
+- **A red night** (failed, cancelled or timed out) opens the issue "Nightly forge acceptance is red", labelled `needs-triage`, or comments on it while it is open. The repos are gone, so the end of each red job's log is in the run's log.
+- **No release while the latest run is red**: before a push to `release/3`, `gh run list -R gabrieletassoni/thecore_devcontainer --workflow forge-acceptance.yml --status completed -L 1` must say `success`. The latest scheduled pipeline of the GitLab acceptance project (below), once it is in place, must be green too. Fix the cause, or run the workflow by hand after the fix, first. The fix itself is the one thing that may go in.
+
+The flow is forge-neutral: `bin/forge-acceptance` (commands `run`, `cleanup`, `report`) and `forge-acceptance/acceptance.rb` hold it, `forge-acceptance/forge.rb` is what it needs of a forge (`repos`, `delete`, `runs`, `open_issue`, `create_issue`, `comment_issue`), `forge-acceptance/github.rb` and `gitlab.rb` are the forges'. Another forge is a class next to them, registered in `FORGES`, and a CI job in the dev image, with the same container setup as the workflow's.
+
+**On a GitLab forge** (#94) the same runs as a scheduled pipeline of an acceptance project in a sandbox group. That forge is private: where it is stands only in the Workspace's private tracker, never here. This repository holds the whole pipeline, `forge-acceptance/gitlab-ci.yml`, which the acceptance project includes by URL from `release/3`; its header lists what the forge must hold (the token, the dry-run variable, the runners).
+
+- **Image**: the published dev image (`:3`, the latest `release/3`), not one built from a commit, so no privileged runner. It has no `glab`: the job downloads the release pinned by version and sha256 in the template, and turns its telemetry off. The script itself is fetched from `ACCEPTANCE_REF` (`release/3`).
+- **Private ATOM, nothing published**: the projects are private, so `add-atom --new` needs a gem server in `WORKSPACE.md`: the script writes `https://gems.example.invalid`, which never resolves. The group's variable `ATOM_CI_PUBLISH_DRY_RUN` makes the line's publish job do everything but the gem push, so the ATOM's first pipeline must be green with no exception; without the variable the night is red on `atom-ci-publish`.
+- **Token**: an Owner token of the sandbox group, in a masked and protected variable of the acceptance project only: on the group, the throwaway projects would inherit it. Nothing but the acceptance project may live in that group.
+- **Deletion**: where GitLab delays it, a second call removes the project at once; where the instance forbids that, the project stays marked and GitLab removes it later, which the log says and is not red.
+- **Two runner slots at least**: the job waits for the pipelines it causes, so with one it only times out.
+- A red night opens or comments on the same one issue, in the acceptance project. `test/forge-acceptance.sh` runs the template's scripts against the fake `glab`.
 
 ### Ruby and Rails versions
 
-`Dockerfile.common` starts from `ruby:<full patch>-bookworm`, kept equal to the host apps' `.ruby-version`; `Dockerfile.dev` installs `rails -v '~> 8.1.4' -v '>= 8.1.4.1'`, a minimum 8.1 patch (its own `gem install`: RubyGems refuses `--version` with several gem names). When an app moves its `.ruby-version`, or a new Rails 8.1 security release comes out, raise them here and push `release/3`, so CI publishes images that carry it (`docs/adr/0003-ruby-and-rails-versions-pinned.md`). The Ruby patch must also equal the ATOM CI line's `ATOM_CI_RUBY_VERSION` (`bin/check-ci-versions`, CI/CD above): bump the line and this repository together.
+`Dockerfile.common` starts from `ruby:<full patch>-bookworm` and `Dockerfile.runtime` from `ruby:<the same patch>-slim-bookworm`, kept equal to the host apps' `.ruby-version` (`test/version-pins.sh` checks both and that they agree); both bases pin RubyGems and Bundler to 4.0.20, so a bundle built on one runs on the other; `Dockerfile.dev` installs `rails -v '~> 8.1.4' -v '>= 8.1.4.1'`, a minimum 8.1 patch (its own `gem install`: RubyGems refuses `--version` with several gem names). When an app moves its `.ruby-version`, or a new Rails 8.1 security release comes out, raise them here and push `release/3`, so CI publishes images that carry it (`docs/adr/0003-ruby-and-rails-versions-pinned.md`). The Ruby patch must also equal the ATOM CI line's `ATOM_CI_RUBY_VERSION` (`bin/check-ci-versions`, CI/CD above): bump the line and this repository together.
 
 ### Build Pipeline
 
-The three entry points (`build-common`, `build-for-dev`, `build-for-deploy`) are thin callers — one line each:
+The four entry points (`build-runtime`, `build-common`, `build-for-dev`, `build-for-deploy`) are thin callers — one line each; `bin/build` runs them in that order, in the same workflow run and with the same tags:
 
 ```bash
 bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]
@@ -71,22 +93,47 @@ bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]
 - `DOCKERUSER` (default: `gabrieletassoni`, override via env)
 - Three-tag strategy: `:latest`, `:MAJOR`, `:DOCKERVERSION`
 - `--build-arg THECORE_VERSION="${MAJOR}"` injection
-- Sourcing `bin/version.sh` and `bin/docker-push.sh`
+- Sourcing `bin/version.sh` and `bin/docker-push.sh` (no other build script does; `main.yml` and `forge-acceptance.yml` source `bin/version.sh` for the version alone)
 - Pre-build hook invocation (optional third argument, run as a subprocess)
 
-Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/package-vscode-extension.sh`.
+Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/published-gem.sh`, which removes a locally built thecore_generators gem from `build/` (below).
 
 ### Docker Images
 
 - `Dockerfile.dev` builds **on top of** `thecore-common` (not from scratch)
-- `Dockerfile.deploy` also builds on top of `thecore-common`
+- `thecore-common` is the full base: everything `thecore-runtime` has, plus the full Ruby image's toolchain and headers, `build-essential`, git, openssh-client, rsync, sudo, wget, unzip, gnupg, procps and the Docker CLI with the buildx and compose plugins from Docker's apt repository: no Docker engine, no containerd (#79). The dev image adds only the global gems (rake, the pinned Rails, foreman, rufo, thecore_generators and the rubocop pair it names; `/usr/local/bundle` 1777 in the same layer), the `docker` group, `vscode` and the Workspace pieces. It is the ATOM CI line's job image, and CI never runs devcontainer features, so whatever a job needs lives in `thecore-common`. Developer conveniences (lsof, htop, strace, net-tools, psmisc, ncdu, nano, vim-tiny, less, dialog, man-db, jq, zip, iproute2) are in no image: a Workspace devcontainer gets them from the `common-utils` and `apt-packages` features (spec #75). None of the packages the research marked "drop" is in any image (`test/images.sh` checks all of it)
+- `Dockerfile.deploy` builds on top of the slim `thecore-runtime`: it has no compiler, so app images build in two stages. `docker/Dockerfile` (the default of `app-compile.sh`) runs `bundle install` and `bundle clean` on `thecore-common` with the deploy image's bundle settings (path `/app/vendor/bundle`, `without development test`, `build.nokogiri --use-system-libraries`) and the `bundle_env` secret mount, then copies `/app` with its bundle onto `thecore`. Its two images are build args (`THECORE_BUILDER_IMAGE`, `THECORE_RUNTIME_IMAGE`, default the `:3` tags) only so the test suites can build on local images. **An app with its own `Dockerfile` must also build in two stages**, `bundle clean` included: a single-stage build that compiles native gems on `thecore` fails
+- `thecore-runtime` carries the runtime libraries of the gems the apps load, `ping`, `poppler-utils`, `imagemagick`, `libvips42`, `smbclient`, `ca-certificates`, `curl` (the deploy compose's default backend healthcheck) and en_US.UTF-8 only. A library an app proves missing is added there (`test/images.sh` boots a fixture app with pg, nokogiri, ruby-vips and tiny_tds on it); its size has a budget in that suite, raised only deliberately
 - The `scripts/` directory is copied into images at `/usr/bin/` (making scripts globally available)
 - The `docker/` directory is copied into images at `/etc/thecore/docker/`
-- Ruby and Rails never float to whatever is current at build time: `Dockerfile.common`'s `FROM` names the full Ruby patch, equal to the host apps' `.ruby-version`, and `Dockerfile.dev` installs Rails with a minimum 8.1 patch (`~> 8.1.4, >= 8.1.4.1`: that release or a later 8.1.x, never 8.2). Bump both by hand together with the apps (`docs/adr/0003-ruby-and-rails-versions-pinned.md`, `test/version-pins.sh`).
+- Ruby and Rails never float to whatever is current at build time: the `FROM` of both bases names the full Ruby patch, equal to the host apps' `.ruby-version`, and `Dockerfile.dev` installs Rails with a minimum 8.1 patch (`~> 8.1.4, >= 8.1.4.1`: that release or a later 8.1.x, never 8.2). Bump both by hand together with the apps (`docs/adr/0003-ruby-and-rails-versions-pinned.md`, `test/version-pins.sh`).
+
+### Image sizes
+
+What the slim bases gained (spec #74, #78, #79), in MB as `docker image inspect` gives them. `test/images.sh` prints the four at every run and fails past the runtime budget (570 MB): add a row when a change moves them noticeably, so a regression is visible.
+
+| Date | runtime | common | dev | deploy |
+| --- | --- | --- | --- | --- |
+| 2026-12-23, before (published `:3`) | none | 2164 | 2990 | 2169 |
+| 2026-12-23, after #78 and #79 | 538 | 1894 | 1983 | 543 |
+| 2026-12-24, with thecore_generators and rubocop (#92) | 538 | 1894 | 2034 | 543 |
+
+## thecore_generators in the dev image
+
+`thecore-workspace add-app --new` and `add-atom --new` generate with the thecore_generators the dev image holds, so the same image always generates the same repo (spec #76, #92). `Dockerfile.dev` pins it exactly, `ARG THECORE_GENERATORS_VERSION=X.Y.Z`, the only place the version is written: bump it there, with the image. rubocop and rubocop-rails, which autocorrect what it generates, are installed at the versions that gem itself names.
+
+The gem comes from rubygems.org. A version that is not published yet comes from `build/thecore_generators-X.Y.Z.gem` (gitignored), which the Dockerfile prefers when it is there:
+
+```bash
+bin/thecore-generators-gem ../thecore_generators   # a checkout at the pinned version; needs docker, no Ruby
+docker build -f Dockerfile.dev …                   # or any suite that builds the dev image
+```
+
+The script refuses a checkout of another version, and the pre-build hook of `bin/build-image` removes the file, so an image that gets pushed only ever holds the published gem: **publish thecore_generators X.Y.Z before the push to `release/3` that pins it**, else the build of the dev image fails on `gem install`.
 
 ## Submodules
 
-The VS Code extension lives in `submodules/thecore_code_extension/` on branch `release/3` (currently at 3.10.0). The extension's `templates/setupDevContainer/devcontainer.json` includes devcontainer features for Node.js LTS, GitHub CLI, Git LFS, Python, and Graphviz (via `apt-packages`).
+The VS Code extension lives in `submodules/thecore_code_extension/` on branch `release/3`. No build reads it: the images don't know the extension's version (thecore_code_extension#55), and the extension has no devcontainer template.
 
 When cloning this repository, use:
 ```bash

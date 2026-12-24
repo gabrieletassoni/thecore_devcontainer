@@ -1,7 +1,9 @@
 #!/bin/bash
 # Test suite for docker/Dockerfile: gem versions the Gemfile.lock doesn't select never stay in the image (#65)
 # Usage: bash test/image-stale-gems.sh
-# Needs a docker daemon (plain or via sudo -n) and rubygems.org; builds on gabrieletassoni/thecore:3.
+# Needs a docker daemon (plain or via sudo -n) and rubygems.org. docker/Dockerfile builds in two
+# stages: gems on THECORE_BUILDER_IMAGE (default gabrieletassoni/thecore-common:3), the app on
+# THECORE_RUNTIME_IMAGE (default gabrieletassoni/thecore:3); set both to test locally built images.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -51,6 +53,8 @@ EOF
 echo "=== docker/Dockerfile: real build with an old gem in vendor/bundle ==="
 rc=0
 DOCKER_BUILDKIT=1 "${DOCKER[@]}" build -f "$REPO/docker/Dockerfile" --no-cache --network=host -t "$TAG" \
+  --build-arg THECORE_BUILDER_IMAGE="${THECORE_BUILDER_IMAGE:-gabrieletassoni/thecore-common:3}" \
+  --build-arg THECORE_RUNTIME_IMAGE="${THECORE_RUNTIME_IMAGE:-gabrieletassoni/thecore:3}" \
   --secret "id=bundle_env,src=$WORK/bundle_env" "$APP" > "$WORK/build.log" 2>&1 || rc=$?
 if [ "$rc" -eq 0 ]; then ok "image builds"; else fail "build failed ($rc): $(tail -20 "$WORK/build.log")"; fi
 

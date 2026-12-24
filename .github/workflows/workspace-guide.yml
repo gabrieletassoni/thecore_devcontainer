@@ -1,0 +1,31 @@
+name: "Workspace guide"
+
+# Blocking consistency check of the Workspace guide (spec #77): the guide source (workspace-guide/),
+# the generated CLAUDE.md's template and thecore-workspace's command source stay in step: every
+# command in the reference and in CLAUDE.md's command section, every rule page imported and nothing
+# else from the guide, a by-hand page per skill flow, relative links and anchors that resolve, and
+# no link outside the public allowlist. Standard library Ruby only: the runner's own Ruby.
+# See docs/agents/devcontainer.md, "Workspace guide".
+on:
+  push:
+  pull_request:
+    branches: [release/3]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the consistency check
+        run: bash test/workspace-guide.sh
+
+      - name: Check the guide, help and CLAUDE.md
+        run: bin/check-workspace-guide

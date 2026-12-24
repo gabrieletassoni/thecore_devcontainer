@@ -1,0 +1,358 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# A fake `gh` and `glab` (this file, called through the gh and glab links next
+# to it) for test/workspace-tool.sh: no real forge is ever touched. It answers
+# only `<cli> api [--hostname H] [--method M] [--header H] [--input -] <endpoint>`,
+# the form thecore-workspace uses, for the endpoints the forge adapters call,
+# with the status codes and JSON shapes the forges' REST API documentation gives
+# (GitHub: repos, rulesets; GitLab: namespaces, projects, protected branches and
+# tags). The differences: clone URLs are local bare repos under $FAKE_FORGE_ROOT,
+# so `git push` works offline, and GitLab's auto-protection of the first pushed
+# branch is simulated (a second protection of it answers 409, as GitLab does).
+#
+# Every call is appended to $FAKE_FORGE_ROOT/calls.jsonl:
+#   {"cli":"gh","host":"github.com","method":"POST","endpoint":"user/repos","body":{...}}
+# Environment: FAKE_FORGE_ROOT (required), FAKE_GH_LOGIN (the authenticated
+# GitHub user, default test-dev), FAKE_GH_AUTH=none (gh is not logged in),
+# FAKE_GH_PLAN (the plan of the user and of every organisation, default pro;
+# "hidden": not in the answer, as for a login that may not see it). On the plans
+# free and hidden, a private repo's rulesets are refused, as GitHub's free plan does.
+
+require "json"
+require "fileutils"
+require "cgi"
+
+CLI = File.basename($PROGRAM_NAME)
+ROOT = ENV.fetch("FAKE_FORGE_ROOT")
+STATE_FILE = File.join(ROOT, "state.json")
+
+def respond(status, body)
+  $stdout.puts JSON.generate(body) unless body.nil?
+  return exit(0) if status < 400
+
+  message = body.is_a?(Hash) ? body["message"] : "error"
+  warn "#{CLI}: #{message} (HTTP #{status})"
+  exit 1
+end
+
+def parse(argv)
+  args = { host: CLI == "gh" ? "github.com" : "gitlab.com", method: "GET" }
+  until argv.empty?
+    a = argv.shift
+    case a
+    when "--hostname" then args[:host] = argv.shift
+    when "-X", "--method" then args[:method] = argv.shift
+    when "-H", "--header" then argv.shift
+    when "--input" then args[:body] = JSON.parse(argv.shift == "-" ? $stdin.read : "{}")
+    else args[:endpoint] = a
+    end
+  end
+  args
+end
+
+def state
+  @state ||= File.file?(STATE_FILE) ? JSON.parse(File.read(STATE_FILE)) : { "projects" => {}, "next_id" => 100 }
+end
+
+def save
+  File.write(STATE_FILE, JSON.pretty_generate(state))
+end
+
+def bare(path)
+  FileUtils.mkdir_p(File.dirname(path))
+  system("git", "init", "-q", "--bare", path, exception: true)
+  path
+end
+
+def branch?(repo, branch)
+  system("git", "-C", repo, "rev-parse", "-q", "--verify", "refs/heads/#{branch}", out: File::NULL, err: File::NULL)
+end
+
+def github_account(login, type)
+  plan = ENV.fetch("FAKE_GH_PLAN", "pro")
+  { "login" => login, "type" => type }.merge(plan == "hidden" ? {} : { "plan" => { "name" => plan } })
+end
+
+# GitHub's answer on the rulesets of a private repo in the free plan.
+def refuse_rulesets_on_the_free_plan(repo)
+  return unless repo["private"] && %w[free hidden].include?(ENV.fetch("FAKE_GH_PLAN", "pro"))
+
+  respond 403, { "message" => "Upgrade to GitHub Pro or make this repository public to enable this feature." }
+end
+
+def github(req)
+  if ENV["FAKE_GH_AUTH"] == "none"
+    warn "To get started with GitHub CLI, please run:  gh auth login"
+    exit 4
+  end
+  login = ENV.fetch("FAKE_GH_LOGIN", "test-dev")
+  m = req[:method]
+  e = req[:endpoint]
+  b = req[:body] || {}
+  case [m, e]
+  in ["GET", "user"]
+    respond 200, github_account(login, "User")
+  in ["GET", %r{\Aorgs/([^/]+)\z}]
+    org = Regexp.last_match(1)
+    respond 404, { "message" => "Not Found" } if org.start_with?("missing")
+    respond 200, github_account(org, "Organization")
+  in ["GET", %r{\Aorgs/([^/]+)/repos\?}]
+    org = Regexp.last_match(1)
+    respond 200, state["projects"].values.select { |r| r["full_name"].start_with?("#{org}/") && r["private"] }
+  in ["POST", %r{\A(?:user|orgs/([^/]+))/repos\z}]
+    owner = Regexp.last_match(1) || login
+    full = "#{owner}/#{b.fetch('name')}"
+    if state["projects"].key?(full)
+      respond 422, { "message" => "Repository creation failed.",
+                     "errors" => [{ "resource" => "Repository", "field" => "name",
+                                    "message" => "name already exists on this account" }] }
+    end
+    path = bare(File.join(ROOT, "github", "#{full}.git"))
+    repo = { "full_name" => full, "name" => b["name"], "private" => b.fetch("private", false),
+             "clone_url" => path, "ssh_url" => path, "html_url" => "https://github.com/#{full}",
+             "default_branch" => "main", "created_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ") }
+    state["projects"][full] = repo
+    save
+    respond 201, repo
+  in ["PATCH", %r{\Arepos/([^/]+/[^/]+)\z}]
+    repo = state["projects"][Regexp.last_match(1)] or respond(404, { "message" => "Not Found" })
+    if b["default_branch"] && !branch?(repo["clone_url"], b["default_branch"])
+      respond 422, { "message" => "Validation Failed",
+                     "errors" => [{ "field" => "default_branch", "code" => "invalid" }] }
+    end
+    repo.merge!(b)
+    save
+    respond 200, repo
+  in ["POST", %r{\Arepos/([^/]+/[^/]+)/rulesets\z}]
+    repo = state["projects"][Regexp.last_match(1)] or respond(404, { "message" => "Not Found" })
+    refuse_rulesets_on_the_free_plan(repo)
+    state["next_id"] += 1
+    save
+    respond 201, b.merge("id" => state["next_id"])
+  in ["GET", %r{\Arepos/([^/]+/[^/]+)/rulesets\z}]
+    repo = state["projects"][Regexp.last_match(1)] or respond(404, { "message" => "Not Found" })
+    refuse_rulesets_on_the_free_plan(repo)
+    respond 200, []
+  else
+    github_acceptance(m, e, b)
+  end
+end
+
+# What bin/forge-acceptance calls (test/forge-acceptance.sh). A repo's first run comes from
+# $FAKE_FORGE_ROOT/runs.json, { "<repo>": { "polls": N, "conclusion": "...", "jobs": [...] } }: absent at
+# the first listing, in progress until the Nth, then completed ("polls": null, never; "error": N, the Nth
+# listing answers 502).
+def github_acceptance(m, e, b)
+  path, query = e.split("?", 2)
+  params = CGI.parse(query.to_s).transform_values(&:first)
+  page = lambda { |list|
+    size = params.fetch("per_page", "30").to_i
+    list.slice((params.fetch("page", "1").to_i - 1) * size, size) || []
+  }
+  case [m, path]
+  in ["GET", "user/repos"]
+    respond 200, page.call(state["projects"].values)
+  in ["DELETE", %r{\Arepos/([^/]+/[^/]+)\z}]
+    full = Regexp.last_match(1)
+    if full.end_with?(ENV.fetch("FAKE_GH_UNDELETABLE", "\0"))
+      respond 403, { "message" => "Must have admin rights to Repository." }
+    end
+    state["projects"].delete(full) or respond(404, { "message" => "Not Found" })
+    save
+    respond 204, nil
+  in ["GET", %r{\Arepos/([^/]+/([^/]+))/actions/(runs|runs/7/jobs|jobs/\d+/logs)\z}]
+    full, name, what = Regexp.last_match.captures
+    repo = state["projects"][full] or respond(404, { "message" => "Not Found" })
+    run = JSON.parse(File.read(File.join(ROOT, "runs.json"))).fetch(name)
+    if what.end_with?("logs")
+      puts "log of the red job in #{name}"
+      exit 0
+    end
+    respond 200, { "total_count" => run["jobs"].size, "jobs" => page.call(run["jobs"]) } if what.end_with?("jobs")
+    polls = repo["polls"] = repo.fetch("polls", 0) + 1
+    save
+    respond 502, { "message" => "Server Error" } if polls == run["error"]
+    done = run["polls"] && polls >= run["polls"]
+    runs = [{ "id" => 7, "html_url" => "https://github.com/#{full}/actions/runs/7", "event" => "push",
+              "status" => done ? "completed" : "in_progress", "conclusion" => done ? run["conclusion"] : nil }]
+    respond 200, { "total_count" => runs.size, "workflow_runs" => polls == 1 ? [] : page.call(runs) }
+  in ["GET", %r{\Arepos/[^/]+/[^/]+/issues\z}]
+    respond 200, page.call(state.fetch("issues", []))
+  in ["POST", %r{\Arepos/([^/]+/[^/]+)/issues\z}]
+    issues = state["issues"] ||= []
+    issue = b.merge("number" => issues.size + 1, "state" => "open",
+                    "html_url" => "https://github.com/#{Regexp.last_match(1)}/issues/#{issues.size + 1}")
+    issues << issue
+    save
+    respond 201, issue
+  in ["POST", %r{\Arepos/([^/]+/[^/]+)/issues/(\d+)/comments\z}]
+    respond 201, b.merge("html_url" => "https://github.com/#{Regexp.last_match(1)}/issues/#{Regexp.last_match(2)}#issuecomment-1")
+  else
+    respond 404, { "message" => "Not Found", "documentation_url" => "https://docs.github.com/rest", "status" => "404" }
+  end
+end
+
+def gitlab(req)
+  m = req[:method]
+  e = req[:endpoint]
+  b = req[:body] || {}
+  projects = state["projects"]
+  case [m, e]
+  in ["GET", %r{\Anamespaces/(.+)\z}]
+    path = CGI.unescape(Regexp.last_match(1))
+    respond 404, { "message" => "404 Namespace Not Found" } if path.start_with?("missing")
+    (state["namespaces"] ||= {})[path.sum.to_s] = path
+    save
+    respond 200, { "id" => path.sum, "full_path" => path, "kind" => path.include?("/") ? "group" : "user" }
+  in ["POST", "projects"]
+    ns = b.fetch("namespace_id")
+    ns = state.fetch("namespaces", {}).fetch(ns.to_s) { respond(404, { "message" => "404 Namespace Not Found" }) }
+    full = "#{ns}/#{b.fetch('path', b['name'])}"
+    if projects.values.any? { |p| p["key"] == full }
+      respond 400, { "message" => { "name" => ["has already been taken"], "path" => ["has already been taken"] } }
+    end
+    state["next_id"] += 1
+    id = state["next_id"].to_s
+    path = bare(File.join(ROOT, "gitlab", req[:host], "#{full}.git"))
+    projects[id] = { "id" => id.to_i, "key" => full, "name" => b["name"], "visibility" => b.fetch("visibility", "private"),
+                     "http_url_to_repo" => path, "ssh_url_to_repo" => path,
+                     "created_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                     "web_url" => "https://#{req[:host]}/#{full}", "protected" => {}, "unprotected" => [] }
+    save
+    respond 201, projects[id]
+  in ["PUT", %r{\Aprojects/(\d+)\z}]
+    project = projects[Regexp.last_match(1)] or respond(404, { "message" => "404 Project Not Found" })
+    if b["default_branch"] && !branch?(project["http_url_to_repo"], b["default_branch"])
+      respond 400, { "message" => { "default_branch" => ["is invalid"] } }
+    end
+    project.merge!(b)
+    save
+    respond 200, project
+  in [_, %r{\Aprojects/(\d+)/protected_branches(?:/(.+))?\z}]
+    project = projects[Regexp.last_match(1)] or respond(404, { "message" => "404 Project Not Found" })
+    name = Regexp.last_match(2) && CGI.unescape(Regexp.last_match(2))
+    # GitLab protects the first pushed branch by itself (the instance's default
+    # branch protection): it counts as protected until deleted.
+    auto = lambda { |n|
+      branch?(project["http_url_to_repo"], n) && !project["unprotected"].include?(n)
+    }
+    case m
+    when "DELETE"
+      respond 404, { "message" => "404 Not found" } unless project["protected"].key?(name) || auto.call(name)
+      project["protected"].delete(name)
+      project["unprotected"] << name
+      save
+      respond 204, nil
+    when "POST"
+      name = b.fetch("name")
+      if project["protected"].key?(name) || auto.call(name)
+        respond 409, { "message" => "Protected branch '#{name}' already exists" }
+      end
+      project["protected"][name] = b
+      save
+      respond 201, b
+    else respond 404, { "message" => "404 Not found" }
+    end
+  in ["POST", %r{\Aprojects/(\d+)/protected_tags\z}]
+    projects.key?(Regexp.last_match(1)) or respond(404, { "message" => "404 Project Not Found" })
+    respond 201, b
+  else
+    gitlab_acceptance(m, e, b, req[:host])
+  end
+end
+
+# What bin/forge-acceptance calls on GitLab. runs.json as for GitHub ("conclusion" is the pipeline's
+# final status, "yaml_errors" optional). FAKE_GITLAB_DELETION: "delayed", a deletion only marks and
+# renames the project and a second one, permanently_remove with its new path, removes it; "kept", that
+# second one is refused; else it goes at once. FAKE_GITLAB_UNDELETABLE=<end of a path>: 403.
+def gitlab_acceptance(m, e, b, host)
+  path, query = e.split("?", 2)
+  params = CGI.parse(query.to_s).transform_values(&:first)
+  page = lambda { |list|
+    size = params.fetch("per_page", "20").to_i
+    list.slice((params.fetch("page", "1").to_i - 1) * size, size) || []
+  }
+  find = lambda { |ref|
+    key = CGI.unescape(ref)
+    state["projects"].values.find { |p| [p["id"].to_s, p["key"]].include?(key) } ||
+      respond(404, { "message" => "404 Project Not Found" })
+  }
+  show = ->(p) { p.merge("path" => File.basename(p["key"]), "path_with_namespace" => p["key"]) }
+  case [m, path]
+  in ["GET", %r{\Agroups/([^/]+)/projects\z}]
+    group = CGI.unescape(Regexp.last_match(1))
+    respond 200, page.call(state["projects"].values.select { |p| File.dirname(p["key"]) == group }.map(&show))
+  in ["GET", %r{\Aprojects/([^/]+)\z}]
+    respond 200, show.call(find.call(Regexp.last_match(1)))
+  in ["DELETE", %r{\Aprojects/([^/]+)\z}]
+    project = find.call(Regexp.last_match(1))
+    if project["key"].end_with?(ENV.fetch("FAKE_GITLAB_UNDELETABLE", "\0"))
+      respond 403, { "message" => "403 Forbidden" }
+    end
+    mode = ENV["FAKE_GITLAB_DELETION"]
+    if params["permanently_remove"]
+      respond 400, { "message" => "Project must be marked for deletion first." } unless project["marked_for_deletion_on"]
+      respond 400, { "message" => "`full_path` is incorrect." } unless params["full_path"] == project["key"]
+      respond 403, { "message" => "403 Forbidden" } if mode == "kept"
+    elsif project["marked_for_deletion_on"]
+      respond 400, { "message" => "Project has already been marked for deletion" }
+    elsif %w[delayed kept].include?(mode)
+      project["marked_for_deletion_on"] = Time.now.utc.strftime("%Y-%m-%d")
+      project["key"] += "-deletion_scheduled-#{project['id']}"
+      save
+      respond 202, { "message" => "202 Accepted" }
+    end
+    state["projects"].delete(project["id"].to_s)
+    save
+    respond 202, { "message" => "202 Accepted" }
+  in ["GET", %r{\Aprojects/([^/]+)/(pipelines|pipelines/7|pipelines/7/jobs|jobs/\d+/trace)\z}]
+    ref, what = Regexp.last_match.captures
+    project = find.call(ref)
+    name = File.basename(project["key"])
+    run = JSON.parse(File.read(File.join(ROOT, "runs.json"))).fetch(name)
+    if what.end_with?("trace")
+      puts "log of the red job in #{name}"
+      exit 0
+    end
+    respond 200, page.call(run["jobs"]) if what.end_with?("jobs")
+    polls = project["polls"] = project.fetch("polls", 0) + (what == "pipelines" ? 1 : 0)
+    save
+    respond 502, { "message" => "502 Bad Gateway" } if polls == run["error"]
+    done = run["polls"] && polls >= run["polls"]
+    pipeline = { "id" => 7, "web_url" => "https://#{host}/#{project['key']}/-/pipelines/7", "source" => "push",
+                 "status" => done ? run["conclusion"] : "running" }
+    respond 200, pipeline.merge("yaml_errors" => run["yaml_errors"]) if what == "pipelines/7"
+    respond 200, polls == 1 ? [] : page.call([pipeline])
+  in ["GET", %r{\Aprojects/[^/]+/issues\z}]
+    respond 200, page.call(state.fetch("issues", []).select { |i| i["title"].include?(params["search"].to_s) })
+  in ["POST", %r{\Aprojects/([^/]+)/issues\z}]
+    issues = state["issues"] ||= []
+    issue = b.merge("iid" => issues.size + 1, "state" => "opened",
+                    "web_url" => "https://#{host}/#{CGI.unescape(Regexp.last_match(1))}/-/issues/#{issues.size + 1}")
+    issues << issue
+    save
+    respond 201, issue
+  in ["POST", %r{\Aprojects/[^/]+/issues/\d+/notes\z}]
+    respond 201, b.merge("id" => 1)
+  else
+    respond 404, { "message" => "404 Not found" }
+  end
+end
+
+argv = ARGV.dup
+if argv.first == "auth" && argv[1] == "git-credential"
+  $stdin.read
+  exit 0
+end
+unless argv.shift == "api"
+  warn "#{CLI} (fake): only `#{CLI} api` is faked, got: #{ARGV.join(' ')}"
+  exit 1
+end
+req = parse(argv)
+FileUtils.mkdir_p(ROOT)
+File.open(File.join(ROOT, "calls.jsonl"), "a") do |f|
+  f.puts JSON.generate("cli" => CLI, "host" => req[:host], "method" => req[:method],
+                       "endpoint" => req[:endpoint], "body" => req[:body])
+end
+CLI == "gh" ? github(req) : gitlab(req)

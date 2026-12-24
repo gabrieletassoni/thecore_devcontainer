@@ -1,0 +1,19 @@
+# frozen_string_literal: true
+
+# Fixture app of test/images.sh: a minimal Rails app with the native gems the host apps load.
+# pg and nokogiri are compiled from source on the builder stage (thecore-common) and must load on
+# the deploy image (thecore, on thecore-runtime) with only its runtime libraries; ruby-vips loads
+# libvips42 through ffi; tiny_tds is its precompiled Linux gem.
+source 'https://rubygems.org'
+
+gem 'actionpack', '~> 8.1.4'
+gem 'nokogiri', force_ruby_platform: true
+gem 'pg', force_ruby_platform: true
+gem 'puma'
+gem 'railties', '~> 8.1.4'
+gem 'ruby-vips'
+gem 'tiny_tds'
+
+group :development, :test do
+  gem 'rubocop', require: false
+end

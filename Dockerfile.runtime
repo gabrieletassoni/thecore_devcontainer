@@ -1,0 +1,57 @@
+# thecore-runtime: the slim base of the deploy image (thecore) and so of every production app
+# image. Only what a running app needs: no compiler, no -dev package, no git, ssh, sudo, Docker CLI
+# or editor. Gems are compiled on thecore-common (same Ruby patch, ADR 0003) and copied here by the
+# app's two-stage build (docker/Dockerfile). Its size has a budget in test/images.sh.
+FROM ruby:3.3.14-slim-bookworm
+
+COPY os/02nocache /etc/apt/apt.conf.d/02nocache
+COPY os/01_nodoc /etc/dpkg/dpkg.cfg.d/01_nodoc
+
+# Add to the container thecore specific scripts
+COPY scripts/ /usr/bin/
+COPY docker /etc/thecore/docker
+
+# The runtime libraries of the gems the host apps load (pg, nokogiri, psych, ffi, ruby-vips,
+# openssl, zlib), the tools the apps call (ping, poppler's pdftoppm, ImageMagick, smbclient) and
+# curl, which the deploy compose's default backend healthcheck runs.
+# Only en_US.UTF-8 is generated: locales-all would add every locale (~220 MB).
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update \
+    && apt-get -y dist-upgrade --no-install-recommends \
+    && apt-get -y install --no-install-recommends \
+    ca-certificates \
+    curl \
+    iputils-ping \
+    poppler-utils \
+    imagemagick \
+    libvips42 \
+    smbclient \
+    libpq5 \
+    libxml2 \
+    libxslt1.1 \
+    libyaml-0-2 \
+    libffi8 \
+    zlib1g \
+    libssl3 \
+    locales \
+    && sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
+    && locale-gen \
+    && apt-get autoremove -y && apt-get clean -y \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives \
+    && find /usr/share/doc -mindepth 1 ! -type d ! -xtype d ! -name copyright -delete \
+    && find /usr/share/doc -mindepth 1 -type d -empty -delete \
+    && rm -rf /usr/share/man/
+
+    # Keep /usr/share/doc/*/copyright, like os/01_nodoc: they are the OS packages'
+    # only licence data, read by SBOM and licence scanners (#28, test/debian-copyright-kept.sh).
+
+# The same RubyGems and Bundler as thecore-common, so the bundle built there runs here unchanged
+# (see Dockerfile.common for why they are pinned, never left to float).
+RUN gem update --system 4.0.20 \
+    && rm -rf /root/.gem /usr/local/bundle/cache/*.gem
+
+ENV LC_ALL=en_US.UTF-8
+ENV LANG=en_US.UTF-8
+ENV LANGUAGE=en_US.UTF-8
+
+EXPOSE 3000

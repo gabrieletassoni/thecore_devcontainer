@@ -1,0 +1,293 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# The Workspace guide's consistency check (spec #77): keeps the guide source (workspace-guide/),
+# the CLAUDE.md template (workspace-template/generated/CLAUDE.md) and thecore-workspace's command
+# source (workspace-tool/) in step. It renders them into a temporary Workspace with
+# scripts/thecore-workspace-render.sh, exactly as `new` and `update` do, and fails when:
+# - the guide lacks its index (README.md) or a task folder (AREAS, each with a README.md, rules/
+#   with at least one rule page);
+# - a command of the command source has no `### <name>` heading in the reference page
+#   (reference/README.md) or no `thecore-workspace <name>` entry in CLAUDE.md's command section;
+# - a rule page (rules/*.md) is not imported by CLAUDE.md, or CLAUDE.md imports anything but the
+#   rule pages and WORKSPACE.md;
+# - a skill flow of FLOWS has no by-hand page (by-hand/<flow>.md);
+# - a link in the guide or in CLAUDE.md is not relative, its file or #anchor does not resolve in
+#   the rendered Workspace, or it goes to a host outside ALLOWED_HOSTS (keeps private names out);
+#   a [text][reference] has no definition;
+# - a page has raw HTML (comments apart): links in it would escape these checks, and an unescaped
+#   <placeholder> disappears for the reader;
+# - any text, code spans and fenced blocks included, names a host that is neither in ALLOWED_HOSTS
+#   or NAMED_HOSTS nor an example one (example.com, *.example.test, ...).
+# Links are read over whole paragraphs, so their text may wrap. In code spans and fenced blocks
+# links and imports are text: only the hosts are checked there.
+# Run by .github/workflows/workspace-guide.yml (blocking) and test/workspace-guide.sh.
+# See docs/agents/devcontainer.md, "Workspace guide".
+#
+# Usage: bin/check-workspace-guide [--root DIR]
+#   --root  tree holding workspace-guide/ and workspace-template/ (default: this repository; the
+#           suite passes fixture trees). The renderer and the tool are always this repository's,
+#           or $THECORE_WORKSPACE_TOOL for the tool.
+# Exit: 0 consistent, 1 inconsistencies (one line each), 2 usage or a render that failed.
+
+require 'fileutils'
+require 'open3'
+require 'optparse'
+require 'tmpdir'
+require 'uri'
+
+REPO = File.expand_path('..', __dir__)
+AREAS = %w[start daily-work creating releasing maintaining rules by-hand reference annexes].freeze
+FLOWS = %w[tdd implement implement-spec to-spec to-tickets code-review triage diagnosing-bugs wayfinder].freeze
+REFERENCE_PAGE = 'docs/guide/reference/README.md'
+COMMANDS_BEGIN = '<!-- BEGIN thecore-workspace commands'
+COMMANDS_END = '<!-- END thecore-workspace commands'
+# Public hosts the guide may link to: a domain (subdomains included) or host/path (that path and
+# below). github.com/mattpocock/skills is where the skill flows' own sources are published. The last two
+# lines are the vendors' documentation and the extension's marketplaces, for the annexes.
+ALLOWED_HOSTS = %w[
+  github.com/gabrieletassoni github.com/mattpocock/skills rubygems.org hub.docker.com
+  rubyonrails.org ruby-lang.org docker.com code.visualstudio.com containers.dev git-scm.com
+  conventionalcommits.org semver.org eur-lex.europa.eu digital-strategy.ec.europa.eu
+  docs.github.com cli.github.com docs.gitlab.com learn.microsoft.com man.openbsd.org
+  marketplace.visualstudio.com open-vsx.org
+].freeze
+# Hosts a page may name, in a command or in prose, but not link to (docker.io: also Debian's package).
+NAMED_HOSTS = %w[github.com gitlab.com docker.io localhost].freeze
+EXAMPLE_HOST = /(?:\A|\.)(?:example(?:\.(?:com|net|org))?|test|invalid|localhost)\z/
+# A host name without a scheme (also after user@): told from file and method names by its last label.
+BARE_HOST = %r{(?<![\w./$-])(?:[a-z0-9][a-z0-9-]*\.)+(?:com|net|org|io|it|eu|dev|cloud|local|lan|internal)(?![\w(-]|\.\w)}i
+
+root = REPO
+OptionParser.new do |o|
+  o.banner = 'Usage: bin/check-workspace-guide [--root DIR]'
+  o.on('--root DIR') { |d| root = File.expand_path(d) }
+end.parse!
+abort 'usage: bin/check-workspace-guide [--root DIR]' unless ARGV.empty?
+
+tool = ENV.fetch('THECORE_WORKSPACE_TOOL', '').then { |t| t.empty? ? File.join(REPO, 'workspace-tool/bin/thecore-workspace') : t }
+require File.expand_path('../lib/thecore_workspace', File.dirname(tool))
+
+# The rendered Workspace's paths, named by their source in the checked tree.
+def source_of(rel)
+  return 'workspace-template/generated/CLAUDE.md' if rel == 'CLAUDE.md'
+
+  rel.sub(%r{\Adocs/guide/}, 'workspace-guide/')
+end
+
+# [prose, code] of a Markdown text: the same lines, with everything in the other one blanked. Code is
+# the fenced blocks and the code spans, which may wrap within a paragraph.
+def regions(text)
+  fence = nil
+  lines = text.lines.map do |line|
+    m = line.match(/\A\s*(`{3,}|~{3,})(.*)/)
+    if fence
+      closing = m && m[1].start_with?(fence) && m[2].strip.empty?
+      fence = nil if closing
+      closing ? ["\n", "\n"] : ["\n", line]
+    elsif m && !m[2].include?('`')
+      fence = m[1]
+      ["\n", "\n"]
+    else
+      [line, "\n"]
+    end
+  end
+  prose = lines.map(&:first).join
+  code = lines.map(&:last)
+  prose = prose.gsub(/(?<![`\\])(`+)(?!`)((?:(?!\n\s*\n).)*?)(?<!`)\1(?!`)/m) do |span|
+    first = Regexp.last_match.pre_match.count("\n")
+    span.lines.each_with_index { |l, n| code[first + n] = "#{code[first + n].chomp} #{l.chomp}\n" }
+    span.gsub(/[^\n]/, ' ')
+  end
+  [prose, code.join]
+end
+
+def prose(text) = regions(text).first
+
+# GitHub's heading anchors: lower case, punctuation dropped, spaces to dashes, -N for repeats.
+def anchors(text)
+  seen = Hash.new(0)
+  prose(text.gsub(/(?<!`)`([^`\n]+)`(?!`)/, '\1')).lines.filter_map do |line|
+    m = line.match(/\A\s{0,3}\#{1,6}\s+(.*?)\s*#*\s*\z/) or next
+    slug = m[1].gsub(/!?\[([^\]]*)\]\([^)]*\)/, '\1').downcase.gsub(/[^\p{L}\p{N}\p{M}\s_-]/, '').tr(' ', '-')
+    n = seen[slug]
+    seen[slug] += 1
+    n.zero? ? slug : "#{slug}-#{n}"
+  end
+end
+
+# [match, line number] of every match of regex in text.
+def scan_lines(text, regex)
+  found = []
+  text.scan(regex) { found << [Regexp.last_match, Regexp.last_match.pre_match.count("\n") + 1] }
+  found
+end
+
+DEFINITION = /^\s{0,3}\[([^\]]+)\]:\s*<?(\S+?)>?(?=\s|\z)/
+INLINE_LINK = /\]\(\s*<?([^)\s>]*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/
+AUTOLINK = /<((?:https?|ftp|mailto|file):[^>\s]*)>/i
+BARE_URL = %r{(?<![\w(/<])(https?://[^\s)>\]"'`]+)}i
+HTML_TAG = %r{(?<!\\)</?[a-z][a-z0-9-]*(?:\s[^<>]*)?/?>}i
+
+# The links of a page's prose: [target, line].
+def links(prose)
+  found = scan_lines(prose, INLINE_LINK) + scan_lines(prose, AUTOLINK)
+  targets = found.map { |m, line| [m[1], line] } + scan_lines(prose, DEFINITION).map { |m, line| [m[2], line] }
+  rest = [INLINE_LINK, AUTOLINK, DEFINITION].reduce(prose) { |text, regex| text.gsub(regex) { |m| m.gsub(/[^\n]/, ' ') } }
+  targets + scan_lines(rest, BARE_URL).map { |m, line| [m[1].sub(/[.,;:!?'"]+\z/, ''), line] }
+end
+
+def label(text) = text.strip.gsub(/\s+/, ' ').downcase
+
+# The [text][reference] and [text][] links with no definition: [reference, line].
+def undefined_references(prose)
+  defined = scan_lines(prose, DEFINITION).map { |m, _| label(m[1]) }
+  scan_lines(prose, /\[([^\[\]]+)\]\[([^\[\]]*)\]/).filter_map do |m, line|
+    reference = m[2].strip.empty? ? m[1] : m[2]
+    [reference.gsub(/\s+/, ' '), line] unless defined.include?(label(reference))
+  end
+end
+
+# The URLs in code, and the host names with no scheme anywhere, that name a host no public page
+# should: [name, line].
+def private_hosts(prose, code)
+  urls = scan_lines(code, %r{\b(?:https?|ssh|git)://[^\s"'`)]+}i)
+         .map { |m, line| [m[0].sub(/[.,;:]+\z/, ''), line] }.reject { |url, _| named_url?(url) }
+  bare = [prose, code].flat_map { |text| scan_lines(text.gsub(%r{\b[a-z][a-z+]*://[^\s"'`)]+}i) { |m| ' ' * m.size }, BARE_HOST) }
+  urls + bare.map { |m, line| [m[0], line] }.reject { |host, _| named_host?(host.downcase) }
+end
+
+def named_host?(host)
+  host.match?(EXAMPLE_HOST) || (NAMED_HOSTS + ALLOWED_HOSTS.map { |entry| entry.split('/').first }).any? do |known|
+    host == known || host.end_with?(".#{known}")
+  end
+end
+
+# A URL in code: a placeholder instead of the host (https://<gem server>, https://$HOST) or of the
+# owner is no name; github.com only for the owners ALLOWED_HOSTS lists.
+def named_url?(url)
+  rest = url.sub(%r{\A[a-z]+://(?:[^/@]*@)?}i, '')
+  return true if rest.empty? || rest.match?(/\A[<$%{*]/)
+
+  host, path = rest.split('/', 2)
+  host = host.sub(/:\d*\z/, '').downcase
+  return allowed_host?("https://#{rest}") unless host != 'github.com' || path.to_s.match?(/\A(?:[<$%{]|\z)/)
+
+  named_host?(host)
+end
+
+def allowed_host?(url)
+  uri = URI.parse(url)
+  host = uri.host.to_s.downcase
+  path = uri.path.to_s
+  ALLOWED_HOSTS.any? do |entry|
+    domain, prefix = entry.split('/', 2)
+    if prefix then host == domain && (path == "/#{prefix}" || path.start_with?("/#{prefix}/"))
+    else host == domain || host.end_with?(".#{domain}")
+    end
+  end
+rescue URI::InvalidURIError
+  false
+end
+
+def link_problem(workspace, rel, target)
+  return nil if target.empty?
+
+  if target.match?(/\A[a-z][a-z0-9+.-]*:/i)
+    return 'is not an https link to an allowed public host' unless target.match?(%r{\Ahttps?://}i)
+
+    return allowed_host?(target) ? nil : 'goes to a host outside the public allowlist'
+  end
+  return 'is not relative' if target.start_with?('/')
+
+  path, anchor = target.split('#', 2)
+  file = path.empty? ? File.join(workspace, rel) : File.expand_path(URI::DEFAULT_PARSER.unescape(path), File.dirname(File.join(workspace, rel)))
+  return 'leaves the Workspace' unless file.start_with?("#{workspace}/")
+
+  file = File.join(file, 'README.md') if File.directory?(file) && anchor
+  return 'does not resolve' unless File.exist?(file)
+  return nil if anchor.nil? || anchor.empty?
+  return 'has an anchor on a page that is not Markdown' unless file.end_with?('.md')
+
+  anchors(File.read(file)).include?(anchor) ? nil : "has no anchor ##{anchor} in its page"
+end
+
+problems = []
+Dir.mktmpdir('guide-check') do |tmp|
+  workspace = File.join(tmp, 'ws')
+  env = {
+    'THECORE_WORKSPACE_TEMPLATE' => File.join(root, 'workspace-template'),
+    'THECORE_WORKSPACE_GUIDE' => File.join(root, 'workspace-guide'),
+    'THECORE_WORKSPACE_TOOL' => tool
+  }
+  out, status = Open3.capture2e(env, File.join(REPO, 'scripts/thecore-workspace-render.sh'), workspace, 'guide-check', '3')
+  unless status.success?
+    warn out
+    warn 'check-workspace-guide: rendering the Workspace failed'
+    exit 2
+  end
+  workspace = File.realpath(workspace)
+  read = ->(rel) { File.file?(File.join(workspace, rel)) ? File.read(File.join(workspace, rel)) : '' }
+
+  # The index and the task folders.
+  problems << 'workspace-guide/README.md: the guide has no index page' unless File.file?(File.join(workspace, 'docs/guide/README.md'))
+  AREAS.each do |area|
+    dir = File.join(workspace, 'docs/guide', area)
+    if area == 'rules'
+      problems << 'workspace-guide/rules/: no rule page' if Dir.glob(File.join(dir, '*.md')).empty?
+    elsif !File.file?(File.join(dir, 'README.md'))
+      problems << "workspace-guide/#{area}/: the task folder or its README.md is missing"
+    end
+  end
+
+  # Every command in the reference and in CLAUDE.md's command section.
+  reference = prose(read.call(REFERENCE_PAGE))
+  claude = read.call('CLAUDE.md')
+  section = claude[/^#{Regexp.escape(COMMANDS_BEGIN)}.*?\n(.*?)^#{Regexp.escape(COMMANDS_END)}/m, 1].to_s
+  ThecoreWorkspace::Command.all.each do |command|
+    name = command.command_name
+    unless reference.match?(/^###\s+`?#{Regexp.escape(name)}`?\s*$/)
+      problems << "#{source_of(REFERENCE_PAGE)}: command #{name} is missing from the reference"
+    end
+    unless section.match?(/`thecore-workspace #{Regexp.escape(name)}[\s`]/)
+      problems << "#{source_of('CLAUDE.md')}: command #{name} is missing from the command section"
+    end
+  end
+
+  # CLAUDE.md imports every rule page, and only them plus WORKSPACE.md.
+  imports = prose(claude).scan(/(?:^|\s)@(\S+)/).flatten
+  rules = Dir.glob(File.join(workspace, 'docs/guide/rules/*.md')).map { |f| f.delete_prefix("#{workspace}/") }.sort
+  (rules - imports).each { |r| problems << "#{source_of('CLAUDE.md')}: rule page #{source_of(r)} is not imported" }
+  (imports - rules - ['WORKSPACE.md']).each do |i|
+    problems << "#{source_of('CLAUDE.md')}: imports #{i}, which is not a rule page (only rules/ pages and WORKSPACE.md)"
+  end
+
+  # One by-hand page per skill flow.
+  FLOWS.each do |flow|
+    next if File.file?(File.join(workspace, 'docs/guide/by-hand', "#{flow}.md"))
+
+    problems << "workspace-guide/by-hand/#{flow}.md: the skill flow /#{flow} has no by-hand page"
+  end
+
+  # Links relative and resolving, or to an allowed public host; no raw HTML; no private host's name.
+  pages = Dir.glob(File.join(workspace, 'docs/guide/**/*.md')).map { |f| f.delete_prefix("#{workspace}/") } << 'CLAUDE.md'
+  pages.sort.each do |rel|
+    text, code = regions(read.call(rel))
+    found = links(text).filter_map do |target, line|
+      problem = link_problem(workspace, rel, target)
+      [line, "link #{target} #{problem}"] if problem
+    end
+    found += undefined_references(text).map { |reference, line| [line, "reference [#{reference}] is not defined"] }
+    found += scan_lines(text.gsub(/<!--.*?-->/m) { |c| c.gsub(/[^\n]/, ' ') }, HTML_TAG).map { |m, line| [line, "raw HTML #{m[0].tr("\n", ' ')} (only Markdown)"] }
+    found += private_hosts(text, code).map { |name, line| [line, "names #{name}, a host outside the public allowlist"] }
+    found.sort.uniq.each { |line, problem| problems << "#{source_of(rel)}:#{line}: #{problem}" }
+  end
+end
+
+if problems.empty?
+  puts 'check-workspace-guide: the guide, help and CLAUDE.md are consistent'
+else
+  puts problems
+  puts "check-workspace-guide: #{problems.size} problem(s)"
+  exit 1
+end

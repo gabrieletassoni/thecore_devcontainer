@@ -20,3 +20,7 @@ The pin moved to `ruby:3.3.14-bookworm`, with the apps' `.ruby-version` at `ruby
 ## Amendment (2026-11-25): Rails 8.1
 
 `Dockerfile.dev` installs `rails -v '~> 8.1.4' -v '>= 8.1.4.1'`: the 8.1.4.1 security release or a later 8.1.x, never 8.2. The apps moved to Rails 8.1 on release/3 (Odoo #6087/#6092 on Bancolini's GitLab) and `thecore_generators`' template now writes `rails ~> 8.1.4, >= 8.1.4.1`, so `rails new` in the container produces the same Rails the template asks for. Rails gets its own `gem install`, because RubyGems refuses `--version` together with several gem names. The rule, a minimum patch that never floats to the next minor, is unchanged.
+
+## Amendment (2026-12-24): two bases, one patch
+
+The images now have two bases (#78): `Dockerfile.common`, the full one (build, CI, development), and `Dockerfile.runtime`, the slim one under the deploy image. The rule holds for both: `ruby:3.3.14-bookworm` and `ruby:3.3.14-slim-bookworm`, always the same patch, and the same RubyGems and Bundler (4.0.20), because gems compiled on the first run on the second. `test/version-pins.sh` checks that they agree, `bin/check-ci-versions` that both equal the ATOM CI line's Ruby.

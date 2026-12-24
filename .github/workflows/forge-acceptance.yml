@@ -1,0 +1,116 @@
+name: "Nightly forge acceptance"
+
+# Every night thecore-workspace, in the dev image built from this commit, creates a Workspace, an app
+# and an ATOM in throwaway repos (ws-acceptance-*, ws_acceptance_*) under gabrieletassoni; their first
+# workflow run must be green; the repos are deleted, also on failure (spec #76, #93). A red night opens
+# or comments on one needs-triage issue, and this repository is not released while the latest run is red.
+# Never on push or pull request: it uses ACCEPTANCE_GITHUB_TOKEN, a classic token of gabrieletassoni with
+# repo, workflow and delete_repo, and creates real repos. Without the secret a night is red, since it
+# proved nothing. See docs/agents/build-and-release.md, "Nightly forge acceptance".
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: forge-acceptance
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    if: github.repository == 'gabrieletassoni/thecore_devcontainer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      summary: ${{ steps.summary.outputs.summary }}
+    env:
+      ID: r${{ github.run_id }}a${{ github.run_attempt }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the acceptance script
+        run: bash test/forge-acceptance.sh
+
+      - name: Check the token
+        env:
+          GH_TOKEN: ${{ secrets.ACCEPTANCE_GITHUB_TOKEN }}
+        run: |
+          mkdir -m 777 "$RUNNER_TEMP/acceptance"
+          if [ -z "$GH_TOKEN" ] || ! login=$(gh api user --jq .login) || [ "$login" != "$OWNER" ]; then
+            echo "- The Actions secret ACCEPTANCE_GITHUB_TOKEN is missing, expired or not $OWNER's." \
+              | tee "$RUNNER_TEMP/acceptance/summary"
+            exit 1
+          fi
+
+      # From this commit, thecore-common included, never pushed.
+      - name: Build the dev image
+        run: |
+          source bin/version.sh
+          docker build -f Dockerfile.common -t gabrieletassoni/thecore-common:acceptance .
+          docker build -f Dockerfile.dev --build-arg THECORE_VERSION=acceptance \
+            --build-arg THECORE_IMAGE_VERSION="$DOCKERVERSION" -t dev-image:acceptance .
+
+      # The Workspace's own Postgres image (the databases of the new app and ATOM), and the runner's gh:
+      # in a Workspace gh comes from a devcontainer feature, the dev image has none.
+      - name: Create the repos and wait for their first run
+        env:
+          GH_TOKEN: ${{ secrets.ACCEPTANCE_GITHUB_TOKEN }}
+        run: |
+          postgres=$(sed -nE 's/^ *image: (postgres:[^ ]+).*/\1/p' workspace-template/generated/.devcontainer/docker-compose.yml)
+          docker network create acceptance
+          docker run -d --name acceptance-db --network acceptance --network-alias db \
+            -e POSTGRES_HOST_AUTH_METHOD=trust "$postgres"
+          for _ in $(seq 60); do docker exec acceptance-db pg_isready -h localhost -U postgres && break; sleep 1; done
+          docker run --rm --init --network acceptance \
+            -v "$PWD:/checkout:ro" -v "$RUNNER_TEMP/acceptance:/out" -v "$(readlink -f "$(command -v gh)"):/usr/local/bin/gh:ro" \
+            -e GH_TOKEN -e PGHOST=db -e PGUSER=postgres -e BUNDLE_APP_CONFIG=.bundle \
+            -e GIT_AUTHOR_NAME="thecore-workspace acceptance" -e GIT_AUTHOR_EMAIL=acceptance@example.invalid \
+            dev-image:acceptance /checkout/bin/forge-acceptance run --forge github --owner "$OWNER" --id "$ID" \
+            --public --summary /out/summary
+
+      # The script deletes them itself: this is for a run cancelled or killed before it could.
+      - name: Delete what is left
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.ACCEPTANCE_GITHUB_TOKEN }}
+        run: '[ -z "$GH_TOKEN" ] || bin/forge-acceptance cleanup --forge github --owner "$OWNER" --id "$ID"'
+
+      - name: Keep the summary
+        id: summary
+        if: always()
+        run: |
+          file=$RUNNER_TEMP/acceptance/summary
+          [ -f "$file" ] || exit 0
+          cat "$file" >> "$GITHUB_STEP_SUMMARY"
+          end=end-$(openssl rand -hex 16)
+          { echo "summary<<$end"; head -c 20000 "$file"; echo; echo "$end"; } >> "$GITHUB_OUTPUT"
+
+  # Its own job, so it also reports an acceptance job that timed out, and the only one that writes here.
+  report:
+    needs: acceptance
+    if: always() && contains(fromJSON('["failure", "cancelled"]'), needs.acceptance.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ needs.acceptance.outputs.summary }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '%s' "$SUMMARY" > "$RUNNER_TEMP/summary"
+          bin/forge-acceptance report --forge github --repo "$GITHUB_REPOSITORY" --run-url "$RUN_URL" \
+            --summary "$RUNNER_TEMP/summary"

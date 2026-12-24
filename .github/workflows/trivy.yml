@@ -1,6 +1,6 @@
 name: "Scan Docker Images"
 
-# Scans the three published images (tag :3, the one host apps pull) with Trivy for
+# Scans the four published images (tag :3, the one host apps pull) with Trivy for
 # fixable HIGH/CRITICAL vulnerabilities. Results go to the Security tab (code scanning).
 # It runs after every successful build: after the nightly (scheduled) build it also fails
 # when something not accepted in .trivyignore.yaml is found, so the owner gets GitHub's
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [thecore-common, vscode-devcontainers-thecore, thecore]
+        image: [thecore-runtime, thecore-common, vscode-devcontainers-thecore, thecore]
     steps:
       # Actions pinned to commit SHAs: the aquasecurity action tags were hijacked in March 2026.
       # `version` must equal the ATOM CI line's ATOM_CI_TRIVY_VERSION (bin/check-ci-versions).
