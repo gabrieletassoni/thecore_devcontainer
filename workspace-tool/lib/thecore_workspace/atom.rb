@@ -6,6 +6,8 @@ module ThecoreWorkspace
   # An ATOM checked out in the Workspace: its folder atoms/<repo> and the gem
   # its gemspec defines (the two names may differ: atom-one, atom_one).
   class Atom
+    Gemspec = Data.define(:name, :version, :push_host)
+
     attr_reader :root, :path
 
     # The ATOM a developer names by its folder (with or without atoms/) or gem.
@@ -25,11 +27,11 @@ module ThecoreWorkspace
     end
 
     def dir = File.join(root, path)
-    def gem_name = gemspec[0]
-    def version = gemspec[1]
+    def gem_name = gemspec.name
+    def version = gemspec.version
 
     # The private gem server its gemspec publishes to, or nil.
-    def push_host = gemspec[2]
+    def push_host = gemspec.push_host
 
     private
 
@@ -43,7 +45,7 @@ module ThecoreWorkspace
           puts spec.name, spec.version, spec.metadata["allowed_push_host"].to_s
         RUBY
         name, version, host = out.lines(chomp: true)
-        [name, version, host.to_s.empty? ? nil : host]
+        Gemspec.new(name: name, version: version, push_host: host.to_s.empty? ? nil : host)
       end
     end
   end
