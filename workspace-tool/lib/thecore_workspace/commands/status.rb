@@ -16,7 +16,9 @@ module ThecoreWorkspace
                use_when: "to see the Workspace's state at once: before sync, before starting work, " \
                          "and when something behaves as if it were on other code.",
                flows: "none: a person runs it; agents may run it to see the state before touching a submodule.",
-               details: "It fetches each submodule first (--offline: compare with what was last fetched). " \
+               details: "It fetches each submodule first (--offline: compare with what was last fetched); " \
+                        "`fetch failed, as last fetched` first in a line says that it could not, so the rest may be " \
+                        "old. " \
                         "States: up to date; behind N (origin's tracked branch has N commits more: sync moves " \
                         "it); unpushed N (local commits not on origin); dirty (local changes, untracked files " \
                         "included); off-branch (on another branch) or detached; not recorded (checked out at " \
@@ -59,8 +61,10 @@ module ThecoreWorkspace
       def state_of(submodule)
         return "not initialised" unless submodule.initialised?
 
-        submodule.fetch? unless @offline
-        submodule.state.flags.then { |f| f.empty? ? "up to date" : f.join(", ") }
+        stale = !@offline && !submodule.fetch
+        flags = submodule.state.flags
+        flags = ["up to date"] if flags.empty?
+        [*("fetch failed, as last fetched" if stale), *flags].join(", ")
       end
     end
   end

@@ -23,7 +23,7 @@ Keep the folder's name equal to the Workspace's. The folders under `apps/`, `ato
 thecore-workspace status                              # everything the Workspace has
 git submodule update --init apps/<app>                # one host app
 git submodule update --init atoms/<gem> atoms/<other> # some ATOMs
-thecore-workspace sync                                # puts them on release/N, at its tip
+thecore-workspace sync                                # puts them on release/N, at its tip, with their gems in vendor/bundle
 ```
 
 One host app alone is enough to work on it: its ATOMs come from the gem server like any other gem. Check out an ATOM only when you want to change it or try it locally. You can add a repo later with the same commands, and `thecore-workspace` leaves alone the ones you did not check out.
@@ -51,12 +51,7 @@ thecore-workspace db create
 bundle exec rake test
 ```
 
-The gems go inside the container, so after a [rebuild](open-a-workspace.md#5-stop-and-rebuild) run `bundle install` again. To keep them in the repo's folder instead, as `add-app` does for the person who adds an app, run this once before `bundle install`:
-
-```bash
-bundle config set --local path vendor/bundle
-echo "/vendor/bundle/" >> "$(git rev-parse --git-path info/exclude)"
-```
+The gems go in the repo's own `vendor/bundle`, which `sync` set up, so they survive a [rebuild](open-a-workspace.md#5-stop-and-rebuild) and git does not see them.
 
 An app's `config/master.key` is not in git: if the app needs its encrypted credentials, ask for the file where your team keeps the app's secrets.
 
