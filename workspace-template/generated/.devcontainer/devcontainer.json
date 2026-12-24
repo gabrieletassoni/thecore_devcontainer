@@ -6,8 +6,9 @@
 	"service": "app",
 
 	// On the host: the identity for the derived image, the heal of containers
-	// left on a deleted network, the login files the mounts below need.
-	"initializeCommand": "bash .devcontainer/host-identity.sh; bash .devcontainer/heal-stale-containers.sh '${localWorkspaceFolder}'; bash .devcontainer/host-logins.sh",
+	// left on a deleted network, the login files the mounts below need,
+	// the test LDAP server's random passwords.
+	"initializeCommand": "bash .devcontainer/host-identity.sh; bash .devcontainer/heal-stale-containers.sh '${localWorkspaceFolder}'; bash .devcontainer/host-logins.sh; bash .devcontainer/test-credentials.sh",
 
 	// The developer is themselves, at the host's own paths (spec #74).
 	"workspaceFolder": "${localWorkspaceFolder}",

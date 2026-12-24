@@ -6,7 +6,7 @@
 
 The first of these that is there:
 
-1. the options: `--forge github` or `--forge gitlab` with `--owner <account, organisation or group>`, or `--owner` alone with the full URL. A GitLab group without URL is looked for on `$GITLAB_HOST`, or gitlab.com;
+1. the options: `--forge github` or `--forge gitlab` with `--owner <account, organisation or group>`, or `--owner` alone with the full URL. A GitLab group without URL is looked for on the Workspace's own GitLab (2 or 3), if it is on one, else on `$GITLAB_HOST`, or gitlab.com;
 2. the `URL:` line of the Forge section of your [WORKSPACE.md](../../../WORKSPACE.md);
 3. the place of the umbrella's own repo.
 
@@ -24,13 +24,15 @@ The first of these that is there:
 
 The umbrella differs in one thing: its Maintainers may also push to `release/N` directly, because `thecore-workspace sync` does, and it has no CI.
 
+Before it writes anything the command checks that you are logged in, that the account, organisation or group exists, and, on GitHub, that its plan allows the protections.
+
 The reasons are in [Branching and tags](../rules/branching-and-tags.md) and [Secrets](../rules/secrets.md).
 
 ## Private repos on GitHub
 
 Two of these settings depend on the plan of the account that owns the repo:
 
-- **The protections:** the free plan has none for private repos, so the command stops there and says that the repo is not complete. Use a paid plan, a public repo, or GitLab.
+- **The protections:** the free plan has none for private repos, so the command refuses, before it creates anything. Use a paid plan, a public repo (`--public`), or GitLab. GitHub does not show the plan to every login: when it can't be known, and you have no private repo there yet that tells, the command goes on and stops at the protections, saying that the repo is not complete.
 - **Secret scanning:** it needs GitHub Secret Protection. Without it you get a warning, and everything else is done.
 
 ## What is left to you

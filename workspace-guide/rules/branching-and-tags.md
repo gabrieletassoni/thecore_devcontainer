@@ -10,6 +10,7 @@ Every repo of a Workspace (host apps, ATOMs, companions and the umbrella) follow
   - Parallel tickets each get their own worktree under the Workspace's `worktrees/` folder, so they progress side by side and land in the same release.
 - **Direct pushes** to `release/N` are only for version bumps and tags.
 - **Merging publishes nothing.** A push to `release/N` runs tests and checks only. Publishing a gem, an image or a deploy starts only from a version tag (see [Release channels](release-channels.md)).
+- **ATOMs publish earlier than that today.** The ATOM CI line publishes a gem as soon as a new version reaches `release/N`: when that pipeline is green it pushes the gem and creates the tag `X.Y.Z` itself. So merging, or pushing, a version bump into an ATOM's `release/N` **is** its release: do it only when you mean to release.
 - **Who tags what.**
   - A gem's stable tag `X.Y.Z` is pushed on a green pipeline, with no further approval.
   - A host app's pre-release tag `X.Y.Z-rc.N` is pushed on a green pipeline, with no further approval.

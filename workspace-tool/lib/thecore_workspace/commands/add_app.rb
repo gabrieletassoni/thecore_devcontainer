@@ -34,7 +34,8 @@ module ThecoreWorkspace
                         "forge through gh or glab and their login (private unless --public), pushed, " \
                         "release/<N> as default branch, protected (changes through pull or merge requests " \
                         "with green CI, no approvals, no force push), stable tags X.Y.Z protected, and on " \
-                        "GitHub secret scanning and push protection. The repo goes to --owner (its URL, or a " \
+                        "GitHub secret scanning and push protection. Its licence is proprietary, or MIT with " \
+                        "--public; --licence names another. The repo goes to --owner (its URL, or a " \
                         "name with --forge), else to WORKSPACE.md's Forge URL, else next to the umbrella's " \
                         "own repo. Nothing is left behind when the generation fails; when the forge refuses " \
                         "something, the app is kept and the error says what is missing. config/master.key " \
@@ -42,7 +43,8 @@ module ThecoreWorkspace
 
       def options(opts)
         super
-        opts.on("--licence ID", "With --new: the app's own SPDX licence, which its SBOM declares (default: MIT)") do |v|
+        opts.on("--licence ID", "With --new: the app's own SPDX licence, which its SBOM declares " \
+                                "(default: proprietary, or MIT with --public)") do |v|
           @licence = v
         end
       end
@@ -54,8 +56,11 @@ module ThecoreWorkspace
       def public_help = "make the repo public (default: private)"
 
       def generate(name, target)
-        Generators.app(File.dirname(dir), name, forge: target.kind, licence: @licence)
+        Generators.app(File.dirname(dir), name, forge: target.kind, licence: @licence || default_licence)
       end
+
+      # The generator never chooses: a private app is nobody else's to use.
+      def default_licence = @public ? "MIT" : "proprietary"
 
       def next_steps
         say "Next: cd #{@path} && bin/rails db:prepare && bin/rails test, and commit the db/schema.rb it " \

@@ -6,7 +6,8 @@
 # name) must use exactly that image, and the `FROM ruby:<version>-…` of both bases
 # (Dockerfile.common and Dockerfile.runtime) must use ATOM_CI_RUBY_VERSION. The Workspace
 # template's compose must have a `db` on ATOM_CI_POSTGRES_IMAGE. Services the line doesn't pin
-# (port-forward, selenium, ldap, images from ${VARIABLES}) are ignored. When the line pins Trivy
+# (port-forward, selenium, ldap, images from ${VARIABLES}) are ignored. The job images and the
+# services of every GitLab CI file here (*gitlab-ci.yml) follow the same rule. When the line pins Trivy
 # (ATOM_CI_TRIVY_VERSION), every workflow step that installs Trivy
 # (aquasecurity/trivy-action or setup-trivy, unless skip-setup-trivy) must set
 # `version: v<that version>`; an aquasec/trivy image must be ATOM_CI_TRIVY_IMAGE, digest included.
@@ -65,6 +66,25 @@ compose_files.each do |file|
     next if key.nil? || image == expected
 
     drifts << "#{file}: service #{service} uses #{image}, the ATOM CI line pins #{key}=#{expected}"
+  end
+end
+
+# [job, image] of every literal image a GitLab CI file names: the jobs' images and their services,
+# each a name or a map with `name`.
+def gitlab_images(config)
+  jobs = config.select { |_, spec| spec.is_a?(Hash) }
+  (jobs.to_a << ['(top level)', config]).flat_map do |job, spec|
+    [spec['image'], *Array(spec['services'])].map { |i| [job, i.is_a?(Hash) ? i['name'] : i] }
+  end.select { |_, image| image.is_a?(String) && !image.include?('$') }
+end
+
+Dir.glob('**/*gitlab-ci.{yml,yaml}', File::FNM_DOTMATCH, base: root)
+   .reject { |f| f.start_with?('.git/', 'submodules/') }.sort.each do |file|
+  gitlab_images(YAML.safe_load_file(File.join(root, file), aliases: true) || {}).each do |job, image|
+    key, expected = pinned[image_name(image)]
+    next if key.nil? || image == expected
+
+    drifts << "#{file}: job #{job} uses #{image}, the ATOM CI line pins #{key}=#{expected}"
   end
 end
 

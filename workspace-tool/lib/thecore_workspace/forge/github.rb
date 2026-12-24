@@ -6,6 +6,9 @@ module ThecoreWorkspace
     # organisation, repository rulesets for the branch and the tags, secret
     # scanning and push protection.
     class GitHub < Adapter
+      # The stable release tags: X.Y.Z protected, X.Y.Z-rc.N left free.
+      STABLE_TAGS = "[0-9]*.[0-9]*.[0-9]*"
+      RC_TAGS = "*-rc.*"
       # Built-in repository role ids for ruleset bypass actors.
       MAINTAIN_ROLE = 2
       ADMIN_ROLE = 5
@@ -17,15 +20,14 @@ module ThecoreWorkspace
         "gh"
       end
 
-      # Logged in (else gh's own message says how to log in).
-      def check!
-        @login = api("GET", "user").fetch("login")
+      # GitHub names each required check: every job of the repo's CI.
+      def required_checks(dir)
+        CiChecks.of(dir)
       end
 
       def create(name, public:)
-        check! unless @login
-        endpoint = @login.casecmp?(target.owner) ? "user/repos" : "orgs/#{target.owner}/repos"
-        repo = api("POST", endpoint, { "name" => name, "private" => !public })
+        check!(public: public) unless @repos
+        repo = api("POST", @repos, { "name" => name, "private" => !public })
         @full_name = repo.fetch("full_name")
         { clone_url: repo.fetch("clone_url"), web_url: repo.fetch("html_url") }
       end
@@ -71,6 +73,46 @@ module ThecoreWorkspace
       end
 
       private
+
+      # Logged in (else gh's own message says how to log in), the owner is the
+      # gh user or an organisation, and its plan has rulesets for the repo.
+      def check_owner!(public:)
+        user = api("GET", "user")
+        own = user.fetch("login").casecmp?(target.owner)
+        account = own ? user : organisation(user.fetch("login"))
+        check_plan!(account, own) unless public
+        @repos = own ? "user/repos" : "orgs/#{target.owner}/repos"
+      end
+
+      def organisation(login)
+        api("GET", "orgs/#{target.owner}")
+      rescue Error => e
+        raise Error, "'#{target.owner}' is neither your account on #{target.host} (gh is logged in as #{login}) nor " \
+                     "an organisation you can see: #{e.message}"
+      end
+
+      # The free plan refuses rulesets on private repos: without them the repo
+      # would not meet the working rules.
+      def check_plan!(account, own)
+        plan = account.dig("plan", "name")
+        return unless plan ? plan == "free" : rulesets_refused?(own)
+
+        raise Error, "#{target.owner} is on GitHub's free plan, which cannot protect a branch of a private repo: use " \
+                     "--public, a paid plan or a GitLab. Nothing was created"
+      end
+
+      # GitHub shows the plan only to some logins: when it does not, one of the
+      # owner's private repos, if any, tells whether they can have rulesets.
+      def rulesets_refused?(own)
+        list = own ? "user/repos?affiliation=owner&visibility=private" : "orgs/#{target.owner}/repos?type=private"
+        repo = (api("GET", "#{list}&per_page=1", allow_failure: true) || []).first
+        return false unless repo
+
+        api("GET", "repos/#{repo.fetch('full_name')}/rulesets")
+        false
+      rescue Error => e
+        e.message.match?(/upgrade to/i)
+      end
 
       def pull_request_parameters
         { "required_approving_review_count" => 0, "dismiss_stale_reviews_on_push" => false,

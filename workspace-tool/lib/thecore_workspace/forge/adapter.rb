@@ -9,9 +9,10 @@ module ThecoreWorkspace
     # `api` command, so its login is the only credential the tool uses:
     #
     #   adapter = Forge.adapter(target)
-    #   adapter.check!                       # before writing anything: logged in, owner exists
+    #   adapter.check!(public: false)        # before writing anything: logged in, owner exists,
+    #                                        # its plan can protect such a repo
     #   url = adapter.publish(dir, name, branch: "release/3", public: false,
-    #                         checks: [], direct_push: false)
+    #                         checks: adapter.required_checks(dir), direct_push: false)
     #
     # publish creates the repo `name` under the target's owner, adds it as
     # `origin` of the git repo in dir and pushes `branch` there (tracking it),
@@ -22,14 +23,16 @@ module ThecoreWorkspace
     # for the umbrella), protects the stable tags and, where the forge has them,
     # turns on secret scanning and push protection. It returns the repo's page.
     class Adapter
-      # The stable release tags: X.Y.Z protected, X.Y.Z-rc.N left free.
-      STABLE_TAGS = "[0-9]*.[0-9]*.[0-9]*"
-      RC_TAGS = "*-rc.*"
-
       attr_reader :target
 
       def initialize(target)
         @target = target
+      end
+
+      # Raises when a repo like this could not be created and set up there.
+      def check!(public: false)
+        check_cli!
+        check_owner!(public: public)
       end
 
       def publish(dir, name, branch:, public: false, checks: [], direct_push: false)
@@ -45,6 +48,16 @@ module ThecoreWorkspace
       def enable_secret_scanning(public:); end
 
       private
+
+      # The bare dev image, where the first `new` runs, has no forge CLI.
+      def check_cli!
+        return if ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).any? { |d| File.executable?(File.join(d, cli)) }
+
+        raise Error, "#{cli} is not installed here, and #{target} needs it. It comes with a Workspace's " \
+                     "devcontainer, not with the dev image alone: run this command inside an open Workspace (for the " \
+                     "first one, `new` without --forge, open it, then create its repo from its terminal: the guide's " \
+                     "start/first-workspace.md)"
+      end
 
       # The forge CLI's `api` call: method, endpoint relative to the API root,
       # an optional JSON body. Returns the parsed response ({} for none), or
