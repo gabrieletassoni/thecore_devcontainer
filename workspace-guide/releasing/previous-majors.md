@@ -24,6 +24,8 @@ git -C apps/<app> fetch origin
 git -C apps/<app> worktree add --no-track -b feature/<ticket> ../../worktrees/<app>-<ticket> origin/release/M
 cd worktrees/<app>-<ticket>
 git cherry-pick -x <commit>        # -x records the original commit
+bundle install
+thecore-workspace db create
 ```
 
 If it does not apply cleanly, resolve the conflict in favour of the older line's code and bring over only the fix, never the new behaviour around it. For a vulnerable gem there is usually nothing to cherry-pick: run `bundle update <gem> --conservative` on that line.

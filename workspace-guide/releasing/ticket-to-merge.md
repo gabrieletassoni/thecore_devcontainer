@@ -45,7 +45,7 @@ Run what the pipeline runs, so that it does not come back red:
 ```bash
 bin/rails test            # in a host app
 bundle exec rake test     # in an ATOM
-bundle exec rubocop
+rubocop                   # in both
 ```
 
 An ATOM linked into your apps is also tested in them: `thecore-workspace test <gem>`. Then push:
@@ -97,7 +97,7 @@ Close the ticket if the merge did not close it, with a comment linking the merge
 ```bash
 git switch release/N
 git pull --ff-only
-git branch -d feature/<ticket>
+git branch -d feature/<ticket>     # unless the merge command already deleted it
 ```
 
 If you used a worktree, remove it and its databases, from the Workspace's root:
