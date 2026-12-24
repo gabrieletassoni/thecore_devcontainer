@@ -71,7 +71,7 @@ thecore_devcontainer/
 │   ├── host-identity.sh          # initializeCommand of a Workspace devcontainer, on the host: writes HOST_USER/UID/GID/HOME to .devcontainer/.env (#74); canonical copy
 │   └── library-scripts/
 ├── workspace-template/     # The single Workspace template (dev image: /usr/share/thecore/workspace-template/); README says how to add files
-│   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept: derived Dockerfile installing WORKSPACE.packages, compose with db and the system-tests profile, features locked in devcontainer-lock.json, ldap-users.ldif), CLAUDE.md (imports WORKSPACE.md and the rule pages)
+│   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept: derived Dockerfile installing WORKSPACE.packages, compose with db and the system-tests profile, features locked in devcontainer-lock.json, ldap-users.ldif, whose random passwords test-credentials.sh writes to .env), CLAUDE.md (imports WORKSPACE.md and the rule pages)
 │   ├── owned/              # created once: WORKSPACE.md, WORKSPACE.compose.yml, WORKSPACE.packages, GLOSSARY.md, docs/adr/, layout folders
 │   ├── rails/database.yml  # not rendered: the standard database.yml of host apps and ATOM dummies (names from the folder)
 │   └── gitignore.block     # the managed block of the Workspace's .gitignore
