@@ -13,7 +13,7 @@ if [ "$3" = gitlab ]; then
   glab api --hostname "$host" --method POST --input - projects \
     <<< "{\"name\":\"$name\",\"path\":\"$name\",\"namespace_id\":$id}" > /dev/null
 else
-  gh api --method POST --input - user/repos <<< "{\"name\":\"$name\",\"private\":false}" > /dev/null
+  gh api --method POST --input - "orgs/$5/repos" <<< "{\"name\":\"$name\",\"private\":false}" > /dev/null
 fi
 if [ "$cmd" = new ]; then
   mkdir "$name"

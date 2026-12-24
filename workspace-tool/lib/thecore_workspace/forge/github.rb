@@ -3,7 +3,7 @@
 module ThecoreWorkspace
   module Forge
     # GitHub through `gh api` (REST): the repo under the authenticated user or an
-    # organisation, repository rulesets for the branch and the tags, secret
+    # organisation (the only owner for a GitHub App's token), repository rulesets for the branch and the tags, secret
     # scanning and push protection.
     class GitHub < Adapter
       # The stable release tags: X.Y.Z protected, X.Y.Z-rc.N left free.
@@ -76,19 +76,29 @@ module ThecoreWorkspace
 
       # Logged in (else gh's own message says how to log in), the owner is the
       # gh user or an organisation, and its plan has rulesets for the repo.
+      # gh may hold a GitHub App's installation token (the nightly acceptance's):
+      # it is no user, so the owner can only be an organisation.
       def check_owner!(public:)
-        user = api("GET", "user")
-        own = user.fetch("login").casecmp?(target.owner)
-        account = own ? user : organisation(user.fetch("login"))
+        user = login
+        own = user&.fetch("login")&.casecmp?(target.owner)
+        account = own ? user : organisation(user&.fetch("login"))
         check_plan!(account, own) unless public
         @repos = own ? "user/repos" : "orgs/#{target.owner}/repos"
+      end
+
+      # The gh user, nil for an App's token, which GitHub refuses "user".
+      def login
+        api("GET", "user")
+      rescue Error => e
+        raise unless e.message.include?("Resource not accessible by integration")
       end
 
       def organisation(login)
         api("GET", "orgs/#{target.owner}")
       rescue Error => e
-        raise Error, "'#{target.owner}' is neither your account on #{target.host} (gh is logged in as #{login}) nor " \
-                     "an organisation you can see: #{e.message}"
+        who = login ? "your account on #{target.host} (gh is logged in as #{login})" : "a user"
+        raise Error, "'#{target.owner}' is neither #{who} nor an organisation " \
+                     "#{login ? 'you' : "gh's token, a GitHub App's,"} can see: #{e.message}"
       end
 
       # The free plan refuses rulesets on private repos: without them the repo

@@ -18,6 +18,9 @@ lacks() { ! has "$@"; }
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 export PATH="$REPO/test/fixtures/forge-acceptance:$REPO/test/fixtures/fake-forge:$PATH"
+# On GitHub the nightly holds only a token of the acceptance App, installed on the organisation test-org
+# (thecore-acceptance on the real forge): GitHub answers it as it answers an installation token.
+export FAKE_GH_AUTH=app:test-org GH_TOKEN=app-token-1
 APP=ws-acceptance-r12a1-app ATOM=ws_acceptance_r12a1_atom
 
 GREEN='{"polls":3,"conclusion":"success","jobs":[]}'
@@ -38,29 +41,32 @@ forge() {
   local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   cat > "$FAKE_FORGE_ROOT/state.json" <<JSON
 {"next_id":100,"projects":{
- "test-dev/precious":{"full_name":"test-dev/precious","name":"precious","created_at":"2020-01-01T00:00:00Z"},
- "test-dev/ws-acceptance-notes":{"full_name":"test-dev/ws-acceptance-notes","name":"ws-acceptance-notes","created_at":"2020-01-01T00:00:00Z"},
- "test-dev/ws_acceptance_r1a1_atom":{"full_name":"test-dev/ws_acceptance_r1a1_atom","name":"ws_acceptance_r1a1_atom","created_at":"2020-01-01T00:00:00Z"},
- "test-dev/ws-acceptance-r2a1":{"full_name":"test-dev/ws-acceptance-r2a1","name":"ws-acceptance-r2a1","created_at":"$now"},
+ "test-org/precious":{"full_name":"test-org/precious","name":"precious","created_at":"2020-01-01T00:00:00Z"},
+ "test-org/ws-acceptance-notes":{"full_name":"test-org/ws-acceptance-notes","name":"ws-acceptance-notes","created_at":"2020-01-01T00:00:00Z"},
+ "test-org/ws_acceptance_r1a1_atom":{"full_name":"test-org/ws_acceptance_r1a1_atom","name":"ws_acceptance_r1a1_atom","created_at":"2020-01-01T00:00:00Z"},
+ "test-org/ws-acceptance-r2a1":{"full_name":"test-org/ws-acceptance-r2a1","name":"ws-acceptance-r2a1","created_at":"$now"},
  "other/ws-acceptance-r3a1":{"full_name":"other/ws-acceptance-r3a1","name":"ws-acceptance-r3a1","created_at":"2020-01-01T00:00:00Z"}}}
 JSON
 }
 N=0
-run() { bin/forge-acceptance run --forge github --owner test-dev --id r12a1 --public --poll 0 --summary "$WORK/summary" "$@" 2>&1; }
+run() { bin/forge-acceptance run --forge github --owner test-org --id r12a1 --public --poll 0 --summary "$WORK/summary" "$@" 2>&1; }
 repos() { ruby -rjson -e 'puts JSON.parse(File.read(ARGV[0]))["projects"].keys.sort.join(" ")' "$FAKE_FORGE_ROOT/state.json"; }
-KEPT="other/ws-acceptance-r3a1 test-dev/precious test-dev/ws-acceptance-notes test-dev/ws-acceptance-r2a1"
+KEPT="other/ws-acceptance-r3a1 test-org/precious test-org/ws-acceptance-notes test-org/ws-acceptance-r2a1"
 
 echo "=== a green night ==="
 forge "$GREEN" "$UNPUBLISHED"
 rc=0; out=$(run) || rc=$?
 check "green when both first runs are (rc $rc: $out)" [ "$rc" -eq 0 ]
 check "it runs new, add-app --new and add-atom --new on the forge" [ "$(cat "$FAKE_FORGE_ROOT/commands")" = "\
-new ws-acceptance-r12a1 --forge github --owner test-dev --public
-add-app --new $APP --forge github --owner test-dev --public
-add-atom --new $ATOM --forge github --owner test-dev --public" ]
+new ws-acceptance-r12a1 --forge github --owner test-org --public
+add-app --new $APP --forge github --owner test-org --public
+add-atom --new $ATOM --forge github --owner test-org --public" ]
 check "the gem push refused for want of a key is expected, and said" has "Publish + Tag stopped at 'Publish the gem', as expected" "$out"
 check "its repos and the old leftover are deleted, nothing else" [ "$(repos)" = "$KEPT" ]
 check "the summary says green" grep -qx Green. "$WORK/summary"
+gets() { ruby -rjson -e 'File.foreach(ARGV[0]) { |l| c = JSON.parse(l); puts c["endpoint"] if c["cli"] == "gh" && c["method"] == "GET" }' "$FAKE_FORGE_ROOT/calls.jsonl"; }
+check "it lists the organisation's repos" grep -q '^orgs/test-org/repos?' <<< "$(gets)"
+check "and asks nothing of a user, which an App token is not" bash -c '! grep -q "^user" <<< "$0"' "$(gets)"
 
 forge "$GREEN" "$UNREGISTERED"
 rc=0; out=$(run) || rc=$?
@@ -120,28 +126,65 @@ check "its repo is deleted" [ "$(repos)" = "$KEPT" ]
 forge "$GREEN" "$GREEN"
 rc=0; out=$(FAKE_GH_UNDELETABLE=-r12a1-app run) || rc=$?
 check "a repo that cannot be deleted is red, named (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "$2 was NOT deleted" "$1"' "$rc" "$WORK/summary" "$APP"
-check "the others are deleted all the same" [ "$(repos)" = "other/ws-acceptance-r3a1 test-dev/precious test-dev/ws-acceptance-notes test-dev/$APP test-dev/ws-acceptance-r2a1" ]
+check "the others are deleted all the same" [ "$(repos)" = "other/ws-acceptance-r3a1 test-org/precious test-org/ws-acceptance-notes test-org/$APP test-org/ws-acceptance-r2a1" ]
 
 forge "$GREEN" "$GREEN"
 rc=0; out=$(FAKE_GH_AUTH=none run) || rc=$?
 check "without a login it is red and creates nothing (rc $rc)" bash -c '[ "$0" -eq 1 ] && [ ! -e "$1/commands" ]' "$rc" "$FAKE_FORGE_ROOT"
 
+echo "=== the token ==="
+# --credential is what the workflow knows of the minting: missing (a secret is empty), refused (GitHub
+# refused the App's id or key, or the App is not installed on the organisation), minted.
+check_token() { bin/forge-acceptance check --forge github --owner test-org --summary "$WORK/summary" "$@" 2>&1; }
+forge "$GREEN" "$GREEN"
+rc=0; out=$(check_token --credential minted) || rc=$?
+check "an App token that reaches only the organisation passes (rc $rc: $out)" [ "$rc" -eq 0 ]
+rc=0; out=$(FAKE_GH_AUTH= check_token --credential minted) || rc=$?
+check "a personal token is refused: the nightly runs only with the App (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -q "not a GitHub App installation token" "$1"' "$rc" "$WORK/summary"
+rc=0; out=$(FAKE_GH_AUTH=app:test-org,other check_token --credential minted) || rc=$?
+check "an App that reaches a repo outside the organisation is refused, naming it (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -q "other/ws-acceptance-r3a1" "$1"' "$rc" "$WORK/summary"
+rc=0; out=$(FAKE_GH_AUTH=refused check_token --credential minted) || rc=$?
+check "a token GitHub refuses is red, saying so (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -q "GitHub refused the App token" "$1"' "$rc" "$WORK/summary"
+forge "$GREEN" "$GREEN"
+rc=0; out=$(GH_TOKEN= check_token --credential missing) || rc=$?
+check "a missing App credential is red, naming both secrets (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -q "missing" "$1" && grep -q ACCEPTANCE_APP_ID "$1" && grep -q ACCEPTANCE_APP_PRIVATE_KEY "$1"' "$rc" "$WORK/summary"
+check "and asks GitHub nothing" [ ! -e "$FAKE_FORGE_ROOT/calls.jsonl" ]
+rc=0; out=$(GH_TOKEN= check_token --credential refused) || rc=$?
+check "a refused App credential is red, naming the secrets and the organisation (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -q "GitHub refused the App credential" "$1" && grep -q ACCEPTANCE_APP_PRIVATE_KEY "$1" && grep -q test-org "$1"' "$rc" "$WORK/summary"
+cp "$WORK/summary" "$WORK/refused-summary"
+rc=0; out=$(check_token --credential nope) || rc=$?
+check "an unknown --credential is a usage error (rc $rc)" [ "$rc" -eq 2 ]
+
 echo "=== cleanup ==="
 forge "$GREEN" "$GREEN"
-rc=0; out=$(bin/forge-acceptance cleanup --forge github --owner test-dev --id r2a1 2>&1) || rc=$?
+rc=0; out=$(bin/forge-acceptance cleanup --forge github --owner test-org --id r2a1 2>&1) || rc=$?
 check "cleanup deletes only that run's repos (rc $rc)" \
-  [ "$(repos)" = "other/ws-acceptance-r3a1 test-dev/precious test-dev/ws-acceptance-notes test-dev/ws_acceptance_r1a1_atom" ]
-rc=0; bin/forge-acceptance cleanup --forge github --owner test-dev --id r2a1 > /dev/null 2>&1 || rc=$?
+  [ "$(repos)" = "other/ws-acceptance-r3a1 test-org/precious test-org/ws-acceptance-notes test-org/ws_acceptance_r1a1_atom" ]
+rc=0; bin/forge-acceptance cleanup --forge github --owner test-org --id r2a1 > /dev/null 2>&1 || rc=$?
 check "nothing left to delete is fine (rc $rc)" [ "$rc" -eq 0 ]
+# An App token lasts an hour: a run that outlives its own cannot delete its repos, the workflow's
+# cleanup then runs with a second one, minted for it.
+forge '{"polls":null}' "$GREEN"
+rc=0; out=$(FAKE_GH_TOKEN_LIFE=5 run --timeout 0) || rc=$?
+check "a run whose token expired cannot delete its repos, and says so (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -q "$1 was NOT deleted, delete it by hand: .*Bad credentials" "$2"' "$rc" "$APP" "$WORK/summary"
+rc=0; out=$(FAKE_GH_TOKEN_LIFE=5 GH_TOKEN=app-token-2 bin/forge-acceptance cleanup --forge github --owner test-org --id r12a1 2>&1) || rc=$?
+check "the cleanup with a second token deletes them (rc $rc: $out)" [ "$rc $(repos)" = "0 $KEPT" ]
 for id in notes '' 'r1a1/../x' '*'; do
-  rc=0; bin/forge-acceptance cleanup --forge github --owner test-dev --id "$id" > /dev/null 2>&1 || rc=$?
+  rc=0; bin/forge-acceptance cleanup --forge github --owner test-org --id "$id" > /dev/null 2>&1 || rc=$?
   check "the id '$id' is refused (rc $rc)" [ "$rc" -eq 2 ]
 done
 
 echo "=== report ==="
 forge "$GREEN" "$GREEN"
 echo "- something broke" > "$WORK/summary"
-report() { bin/forge-acceptance report --forge github --repo o/r --run-url "$1" --summary "$2" 2>&1; }
+# The workflow's own GITHUB_TOKEN writes the issue: an installation token of its repo's owner.
+report() { FAKE_GH_AUTH=app:o bin/forge-acceptance report --forge github --repo o/r --run-url "$1" --summary "$2" 2>&1; }
 calls() { ruby -rjson -e 'File.foreach(ARGV[0]) { |l| c = JSON.parse(l); puts [c["method"], c["endpoint"], c["body"].to_json].join(" ") if c["method"] == "POST" }' "$FAKE_FORGE_ROOT/calls.jsonl"; }
 rc=0; out=$(report https://example.test/run/1 "$WORK/summary") || rc=$?
 check "the first red run opens an issue (rc $rc: $out)" bash -c '[ "$0" -eq 0 ] && [ "$(wc -l <<< "$1")" -eq 1 ]' "$rc" "$(calls)"
@@ -152,6 +195,29 @@ rc=0; report https://example.test/run/2 "$WORK/missing" > /dev/null || rc=$?
 last=$(calls | tail -1)
 check "the next one comments on it (rc $rc)" bash -c '[[ "$0" == "POST repos/o/r/issues/1/comments "*run/2* ]]' "$last"
 check "saying so when the run left no summary" has "stopped before its checks" "$last"
+rc=0; report https://example.test/run/3 "$WORK/refused-summary" > /dev/null || rc=$?
+check "a refused App credential is named in the red issue (rc $rc)" has "GitHub refused the App credential" "$(calls | tail -1)"
+
+echo "=== the workflow (.github/workflows/forge-acceptance.yml) ==="
+WF=.github/workflows/forge-acceptance.yml
+# wf '<ruby expression>' over steps (the acceptance job's steps, in order), mints (the steps minting an
+# App token), name(step) (its index by name), text (the whole file).
+wf() { ruby -ryaml -e '
+  text = File.read(ARGV[0]); y = YAML.load(text); steps = y["jobs"]["acceptance"]["steps"]
+  mints = steps.select { |s| s["uses"].to_s.start_with?("actions/create-github-app-token@") }
+  name = ->(n) { steps.index { |s| s["name"] == n } }
+  puts eval(ARGV[1])' "$WF" "$1"; }
+check "the personal token is gone from it" lacks ACCEPTANCE_GITHUB_TOKEN "$(cat "$WF")"
+check "every action is pinned by commit" [ "$(wf 'y["jobs"].values.flat_map { |j| j["steps"] }.filter_map { |s| s["uses"] }.reject { |u| u.match?(/@\h{40}\z/) }.size')" = 0 ]
+check "two App tokens are minted, for thecore-acceptance, from the App's two secrets" [ "$(wf 'mints.map { |m| m["with"].values_at("client-id", "private-key", "owner").join(" ") }.uniq.inspect')" = '["${{ secrets.ACCEPTANCE_APP_ID }} ${{ secrets.ACCEPTANCE_APP_PRIVATE_KEY }} thecore-acceptance"]' ]
+check "the repos belong to thecore-acceptance" [ "$(wf 'y["jobs"]["acceptance"]["env"]["OWNER"]')" = thecore-acceptance ]
+check "the first is minted after the image build, just before the token check and the run" \
+  [ "$(wf '[name.("Build the dev image") < steps.index(mints[0]), steps[steps.index(mints[0]) + 1]["name"], steps[steps.index(mints[0]) + 2]["name"]].inspect')" = '[true, "Check the token", "Create the repos and wait for their first run"]' ]
+check "the check is told how the minting went, and the run uses that token" \
+  [ "$(wf 'id = mints[0]["id"]; [steps[name.("Check the token")]["run"].include?("--credential"), steps[name.("Check the token")]["env"]["GH_TOKEN"], steps[name.("Create the repos and wait for their first run")]["env"]["GH_TOKEN"]].uniq.map(&:to_s).inspect')" = "[\"true\", \"\${{ steps.$(wf 'mints[0]["id"]').outputs.token }}\"]" ]
+check "the second is minted for the cleanup, after the run, even when it failed" \
+  [ "$(wf 'm = mints[1]; [steps.index(m) == name.("Delete what is left") - 1, m["if"].to_s.include?("always()"), steps[name.("Delete what is left")]["env"]["GH_TOKEN"] == "${{ steps.#{m["id"]}.outputs.token }}"].inspect')" = "[true, true, true]" ]
+check "the cleanup's token may only delete repos" [ "$(wf 'mints[1]["with"].select { |k, _| k.start_with?("permission-") }.map { |k, v| "#{k}: #{v}" }.join(",")')" = "permission-administration: write" ]
 
 echo "=== GitLab ==="
 export GITLAB_HOST=https://forge.example.test

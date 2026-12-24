@@ -17,6 +17,12 @@
 #   {"cli":"gh","host":"github.com","method":"POST","endpoint":"user/repos","body":{...}}
 # Environment: FAKE_FORGE_ROOT (required), FAKE_GH_LOGIN (the authenticated
 # GitHub user, default test-dev), FAKE_GH_AUTH=none (gh is not logged in),
+# FAKE_GH_AUTH=app:<org>[,<org>] (the token is a GitHub App's installation token,
+# the App installed on those organisations: GitHub refuses it every user/*
+# endpoint, as it is no user, answers /installation/repositories and refuses it
+# any change to another owner's repos), FAKE_GH_AUTH=refused (every call: 401 Bad
+# credentials), FAKE_GH_TOKEN_LIFE=N (a token, $GH_TOKEN, answers N calls, then
+# 401 Bad credentials, as an expired one does),
 # FAKE_GH_PLAN (the plan of the user and of every organisation, default pro;
 # "hidden": not in the answer, as for a login that may not see it). On the plans
 # free and hidden, a private repo's rulesets are refused, as GitHub's free plan does.
@@ -83,25 +89,69 @@ def refuse_rulesets_on_the_free_plan(repo)
   respond 403, { "message" => "Upgrade to GitHub Pro or make this repository public to enable this feature." }
 end
 
+# GitHub's answers to an installation token on what only a user, or another owner's installation, may do.
+NOT_INTEGRATION = { "message" => "Resource not accessible by integration",
+                    "documentation_url" => "https://docs.github.com/rest", "status" => "403" }.freeze
+BAD_CREDENTIALS = { "message" => "Bad credentials", "documentation_url" => "https://docs.github.com/rest",
+                    "status" => "401" }.freeze
+
+# Counts the calls of the token in $GH_TOKEN (by a digest: the fake keeps no token).
+def expire_token
+  life = ENV.fetch("FAKE_GH_TOKEN_LIFE", nil) or return
+  used = state["token_calls"] ||= {}
+  key = ENV.fetch("GH_TOKEN", "").sum.to_s
+  used[key] = used.fetch(key, 0) + 1
+  save
+  respond 401, BAD_CREDENTIALS if used[key] > life.to_i
+end
+
+# The organisations an App token reaches, nil for a user's token.
+def app_orgs
+  auth = ENV.fetch("FAKE_GH_AUTH", "")
+  auth.start_with?("app:") ? auth.delete_prefix("app:").split(",") : nil
+end
+
+def github_page(list, query)
+  params = CGI.unescape(query.to_s).split("&").to_h { |kv| kv.split("=", 2) }
+  size = params.fetch("per_page", "30").to_i
+  list.slice((params.fetch("page", "1").to_i - 1) * size, size) || []
+end
+
 def github(req)
   if ENV["FAKE_GH_AUTH"] == "none"
     warn "To get started with GitHub CLI, please run:  gh auth login"
     exit 4
   end
+  respond 401, BAD_CREDENTIALS if ENV["FAKE_GH_AUTH"] == "refused"
+  expire_token
   login = ENV.fetch("FAKE_GH_LOGIN", "test-dev")
   m = req[:method]
   e = req[:endpoint]
   b = req[:body] || {}
+  orgs = app_orgs
+  if orgs
+    respond 403, NOT_INTEGRATION if e.match?(%r{\Auser(?:/|\?|\z)})
+    owner = e[%r{\A(?:repos|orgs)/([^/?]+)/}, 1]
+    respond 403, NOT_INTEGRATION if owner && m != "GET" && !orgs.include?(owner)
+  end
+  _, query = e.split("?", 2)
   case [m, e]
   in ["GET", "user"]
     respond 200, github_account(login, "User")
+  in ["GET", %r{\Ainstallation/repositories(?:\?|\z)}]
+    respond 403, { "message" => "You must authenticate with an installation access token in order to list " \
+                                "repositories for an installation." } unless orgs
+    repos = state["projects"].values.select { |r| orgs.include?(r["full_name"].split("/").first) }
+    respond 200, { "total_count" => repos.size, "repositories" => github_page(repos, query) }
   in ["GET", %r{\Aorgs/([^/]+)\z}]
     org = Regexp.last_match(1)
     respond 404, { "message" => "Not Found" } if org.start_with?("missing")
     respond 200, github_account(org, "Organization")
-  in ["GET", %r{\Aorgs/([^/]+)/repos\?}]
+  in ["GET", %r{\Aorgs/([^/]+)/repos(?:\?|\z)}]
     org = Regexp.last_match(1)
-    respond 200, state["projects"].values.select { |r| r["full_name"].start_with?("#{org}/") && r["private"] }
+    private_only = query.to_s.split("&").include?("type=private")
+    repos = state["projects"].values.select { |r| r["full_name"].start_with?("#{org}/") && (r["private"] || !private_only) }
+    respond 200, github_page(repos, query)
   in ["POST", %r{\A(?:user|orgs/([^/]+))/repos\z}]
     owner = Regexp.last_match(1) || login
     full = "#{owner}/#{b.fetch('name')}"
