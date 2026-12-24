@@ -13,7 +13,6 @@ module ForgeAcceptance
     PUBLISH_JOB = "Publish + Tag"
     PUBLISH_STEP = "Publish the gem"
     FINE = %w[success skipped neutral].freeze
-    LOG_LINES = 60
 
     def repos
       all("user/repos?affiliation=owner,organization_member")
@@ -56,7 +55,9 @@ module ForgeAcceptance
       return [["the run ended in #{run['conclusion']} with no red job"], []] if red.empty?
 
       expected, unexpected = red.partition { |job| refused_publication?(job) }
-      unexpected.each { |job| print_log(name, job) }
+      unexpected.each do |job|
+        print_log(name, job["name"], "repos/#{owner}/#{name}/actions/jobs/#{job.fetch('id')}/logs")
+      end
       [unexpected.map { |job| "job #{job['name']}: #{job['conclusion']}#{failed_steps(job)}" },
        expected.map { |job| "#{job['name']} stopped at '#{PUBLISH_STEP}', as expected: the repo has no API key" }]
     end
@@ -72,14 +73,6 @@ module ForgeAcceptance
     def failed_steps(job)
       steps = red_steps(job)
       steps.empty? ? "" : " (#{steps.join(', ')})"
-    end
-
-    # The repo is about to be deleted, its logs with it: their end goes in this run's log.
-    def print_log(name, job)
-      log = api("GET", "repos/#{owner}/#{name}/actions/jobs/#{job.fetch('id')}/logs", raw: true)
-      puts "--- #{name}, #{job['name']}: last #{LOG_LINES} log lines", log.lines.last(LOG_LINES).join
-    rescue Error => e
-      puts "--- #{name}, #{job['name']}: no log (#{e.message})"
     end
   end
 end
