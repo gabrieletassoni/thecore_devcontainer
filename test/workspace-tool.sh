@@ -907,9 +907,21 @@ want=$(sed -nE 's/^    thecore_ui_rails_admin \(([0-9]+\.[0-9]+).*/~> \1/p' "$AP
 check "add-atom --new --with thecore_ui_rails_admin declares it at the app's version, $want (rc $rc: $(tail -3 <<< "$out" | tr '\n' ' '))" bash -c '
   [ "$0" -eq 0 ] && [ -n "$2" ] && grep -qE "add_dependency .thecore_ui_rails_admin., .$2.$" "$1/pub_dep.gemspec"' "$rc" "$WS3/atoms/pub_dep" "$want"
 check "and changes nothing in the app" cmp -s "$WORK/shop-front-Gemfile" "$APP/Gemfile"
-rc=0; out=$(in_ws "$WS3/atoms/pub_dep" 'bundle install --quiet && (cd test/dummy && bin/rails db:prepare && bin/rails runner "Rails.application.eager_load!; puts [Ability, ApplicationCable::Connection].inspect") && bundle exec rake test' 2>&1) || rc=$?
+rc=0; out=$(in_ws "$WS3/atoms/pub_dep" 'bundle install --quiet && (cd test/dummy && bin/rails db:prepare && bin/rails runner "Rails.application.eager_load!; puts %(booted with #{Ability.name} and #{ApplicationCable::Connection.name})") && bundle exec rake test' 2>&1) || rc=$?
+out=$(grep -E "booted with|runs, |rror" <<< "$out" | tail -20) # all of it, with the migrations' log, is longer than an argument may be
 check "its Dummy app boots, eager loaded, and its suite passes (rc $rc: $(tail -5 <<< "$out" | tr '\n' ' '))" \
-  bash -c '[ "$0" -eq 0 ] && grep -qF "[Ability, ApplicationCable::Connection]" <<< "$1" && grep -qE "^[1-9][0-9]* runs?, .* 0 failures, 0 errors" <<< "$1"' "$rc" "$out"
+  bash -c '[ "$0" -eq 0 ] && grep -qF "booted with Ability and ApplicationCable::Connection" <<< "$1" && grep -qE "^[1-9][0-9]* runs?, .* 0 failures, 0 errors" <<< "$1"' "$rc" "$out"
+
+# its first migration: CI creates an empty test database and only the committed
+# schema.rb of the Dummy app fills it (the guide's creating/new-atom.md)
+mkdir -p "$WS3/atoms/pub_dep/db/migrate"
+printf 'class CreateThings < ActiveRecord::Migration[8.1]\n  def change = create_table(:things)\nend\n' > "$WS3/atoms/pub_dep/db/migrate/20260101000000_create_things.rb"
+printf 'require "test_helper"\nclass ThingsTest < ActiveSupport::TestCase\n  test("table") { assert ActiveRecord::Base.connection.table_exists?(:things) }\nend\n' > "$WS3/atoms/pub_dep/test/things_test.rb"
+rc=0; out=$(in_ws "$WS3/atoms/pub_dep" '(cd test/dummy && bin/rails db:migrate > /dev/null) || exit 1
+  ci() { export RAILS_ENV=test; (cd test/dummy && DISABLE_DATABASE_ENVIRONMENT_CHECK=1 bin/rails db:drop db:create) > /dev/null 2>&1; bundle exec rake test > /dev/null 2>&1; echo "$1 $?"; }
+  ci with; mv test/dummy/db/schema.rb /tmp/; ci without; mv /tmp/schema.rb test/dummy/db/' 2>&1) || rc=$?
+check "an ATOM with migrations needs its Dummy app's schema.rb, which git does not ignore (rc $rc: $(tail -2 <<< "$out" | tr '\n' ' '))" bash -c '
+  [ "$0" -eq 0 ] && grep -qx "with 0" <<< "$1" && grep -qE "^without [1-9]" <<< "$1" && ! git -C "$2" check-ignore -q test/dummy/db/schema.rb' "$rc" "$out" "$WS3/atoms/pub_dep"
 
 # a public ATOM, on GitHub
 reset_calls
