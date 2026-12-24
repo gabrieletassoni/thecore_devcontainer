@@ -54,7 +54,8 @@ module ThecoreWorkspace
       File.exist?(File.join(dir, ".git"))
     end
 
-    def fetch?
+    # Fetches origin; false when it failed (offline, no access).
+    def fetch
       !git("fetch", "-q", "origin").nil?
     end
 
