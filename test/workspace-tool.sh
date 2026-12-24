@@ -160,6 +160,27 @@ for c in new add-app add-atom add-companion sync status update link unlink test 
     bash -c 'f=$(sed -n "s/^Skill flows: //p" <<< "$1" | sed "s/</\\\\</g"); [ -n "$f" ] && grep -qF "$f" <<< "$0"' "$section" "$(tw help "$c")"
 done
 
+# the devcontainer's image: pinned when the tool comes from a published version
+# (update's own rule), the major's floating tag from a local build or a checkout
+for v in 3.2099.5.6:3.2099.5.6 3.0.0.0-local:3 3.0.0.0-images-test-1:3; do
+  mkdir -p "$WORK/versions" && echo "${v%%:*}" > "$WORK/versions/VERSION"
+  rc=0; out=$(TW_OPTS=(-v "$WORK/versions/VERSION:/usr/share/thecore/workspace-tool/VERSION:ro"); tw new "ws-pin-${v//[.:]/-}" 2>&1) || rc=$?
+  check "new from ${v%%:*} puts the devcontainer on the dev image's tag ${v##*:}, committed and stamped (rc $rc)" bash -c '
+    cd "$0" && grep -qx "ARG DEV_IMAGE=gabrieletassoni/vscode-devcontainers-thecore:$1" .devcontainer/Dockerfile &&
+    grep -qF -- "-gabrieletassoni/vscode-devcontainers-thecore:$1}" .devcontainer/docker-compose.yml && [ -z "$(git status --porcelain)" ] &&
+    grep -q "$(sha256sum .devcontainer/Dockerfile | cut -d" " -f1)" .thecore-workspace-stamp.json' "$WORK/ws-pin-${v//[.:]/-}" "${v##*:}"
+done
+echo images-test-1 > "$WORK/versions/VERSION"
+rc=0; out=$(TW_OPTS=(-v "$WORK/versions/VERSION:/usr/share/thecore/workspace-tool/VERSION:ro"); tw new ws-nomajor 2>&1) || rc=$?
+check "an image whose version names no major is refused, not taken for Thecore 0 (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && grep -q "names no Thecore major" <<< "$1" && [ ! -e "$2/ws-nomajor" ]' "$rc" "$out" "$WORK"
+# test --all where nothing is checked out: said, counted, and no failure
+mkdir -p "$WORK/ws-one/apps/not-there"
+rc=0; out=$(tw_in "$WS" test --all 2>&1) || rc=$?
+check "test --all ends with how many repos were not run, exit 0 (rc $rc: $(tail -1 <<< "$out"))" \
+  bash -c '[ "$0" -eq 0 ] && grep -qE "^apps/not-there +not run" <<< "$1" && [[ "$(tail -1 <<< "$1")" == "1 of 1 not run"* ]]' "$rc" "$out"
+rmdir "$WORK/ws-one/apps/not-there"
+
 # ── bootstrap: the documented one-liner ───────────────────────────────────────
 echo "=== bootstrap ==="
 # The README's one-liner, with the image it names replaced by the one under test.
@@ -214,6 +235,12 @@ echo "=== new with a forge ==="
 # first on PATH, record every call in $FORGES/calls.jsonl and hand out local
 # bare repos as clone URLs.
 FORGES=$WORK/forges; mkdir -p "$FORGES"
+for f in github:gh gitlab:glab; do
+  rc=0; out=$(tw new ws-bare --forge "${f%%:*}" --owner x 2>&1) || rc=$?
+  check "in the bare dev image, which has no ${f##*:}, new --forge ${f%%:*} says so and what to do, nothing written (rc $rc)" \
+    bash -c '[ "$0" -eq 1 ] && grep -q "^thecore-workspace: $1 is not installed here" <<< "$2" && grep -q "inside an open Workspace" <<< "$2" && [ ! -e "$3/ws-bare" ]' \
+    "$rc" "${f##*:}" "$out" "$WORK"
+done
 IMAGE_PATH=$("${DOCKER[@]}" run --rm "$DEV" printenv PATH)
 FORGE_OPTS=(-v "$REPO/test/fixtures/fake-forge:/fake-forge:ro" -e "PATH=/fake-forge:$IMAGE_PATH" -e "FAKE_FORGE_ROOT=$FORGES")
 TW_OPTS=("${FORGE_OPTS[@]}")
@@ -294,6 +321,18 @@ check "--forge without --owner is a usage error, nothing written (rc $rc)" bash 
 rc=0; out=$(TW_OPTS=("${FORGE_OPTS[@]}" -e FAKE_GH_AUTH=none); tw new ws-bad --forge github --owner test-dev 2>&1) || rc=$?
 check "gh not logged in: new fails before writing anything, saying so (rc $rc)" \
   bash -c '[ "$0" -eq 1 ] && [ ! -e "$1/ws-bad" ] && grep -q "gh auth login" <<< "$2"' "$rc" "$WORK" "$out"
+rc=0; out=$(tw new ws-bad --forge github --owner missing-org 2>&1) || rc=$?
+check "a GitHub owner that is neither the login nor an organisation: new fails before writing anything (rc $rc)" \
+  bash -c '[ "$0" -eq 1 ] && [ ! -e "$1/ws-bad" ] && grep -q "missing-org" <<< "$2"' "$rc" "$WORK" "$out"
+for s in "free test-dev" "free acme-org" "hidden test-dev"; do
+  read -r plan owner <<< "$s"
+  rc=0; out=$(TW_OPTS=("${FORGE_OPTS[@]}" -e FAKE_GH_PLAN="$plan"); tw new ws-bad --forge github --owner "$owner" 2>&1) || rc=$?
+  check "a private repo under $owner on GitHub's free plan (plan $plan): refused before writing or creating anything, naming --public (rc $rc)" \
+    bash -c '[ "$0" -eq 1 ] && [ ! -e "$1/ws-bad" ] && grep -q "free plan" <<< "$2" && grep -q -- "--public" <<< "$2"' "$rc" "$WORK" "$out"
+done
+check "none of them created a repo" [ "$(forge_q 'calls.count { |c| c["method"] != "GET" }')" = 0 ]
+rc=0; out=$(TW_OPTS=("${FORGE_OPTS[@]}" -e FAKE_GH_PLAN=free); tw new ws-free --public --forge github --owner test-dev 2>&1) || rc=$?
+check "a public one is created on the free plan (rc $rc)" [ "$rc" -eq 0 ]
 rc=0; out=$(tw new ws-bad --forge gitlab --owner missing/group 2>&1) || rc=$?
 check "a GitLab group that does not exist: new fails before writing anything (rc $rc)" \
   bash -c '[ "$0" -eq 1 ] && [ ! -e "$1/ws-bad" ] && grep -q "missing/group" <<< "$2"' "$rc" "$WORK" "$out"
@@ -462,6 +501,12 @@ check "a dirty one: $(line atoms/atom-one)" grep -q "dirty" <<< "$(line atoms/at
 check "one off its tracked branch: $(line companions/tool)" grep -q "off-branch" <<< "$(line companions/tool)"
 check "one with unpushed commits: $(line apps/crm)" grep -q "unpushed 1" <<< "$(line apps/crm)"
 
+mv "$REMOTES/crm.git" "$REMOTES/crm.gone"
+out=$(tw_in "$WS2" status 2>&1)
+check "one that cannot be fetched says so, with what is known: $(line apps/crm)" bash -c 'grep -q "fetch failed.*unpushed 1" <<< "$0"' "$(line apps/crm)"
+check "--offline fetches nothing, so nothing failed" bash -c '! grep -q "fetch failed" <<< "$0"' "$(tw_in "$WS2" status --offline 2>&1)"
+mv "$REMOTES/crm.gone" "$REMOTES/crm.git"
+
 # ── sync ──────────────────────────────────────────────────────────────────────
 echo "=== sync ==="
 before=$(commits); crm_ptr=$("${G2[@]}" rev-parse HEAD:apps/crm); one_ptr=$("${G2[@]}" rev-parse HEAD:atoms/atom-one)
@@ -498,6 +543,30 @@ rc=0; out=$(tw_in "$WORK/ws-clone" sync 2>&1) || rc=$?
 check "in a fresh clone (detached submodules) sync moves them onto their tracked branch (rc $rc: $out)" bash -c '
   [ "$0" -eq 0 ] && [ "$(git -C "$1/apps/shop-app" symbolic-ref --short HEAD)" = release/3 ] &&
   [ "$(git -C "$1" rev-parse HEAD:apps/shop-app)" = "$2" ]' "$rc" "$WORK/ws-clone" "$(remote_tip shop-app release/3)"
+check "and gives the apps and ATOMs git checked out add-app's Bundler path, their trees clean, saying so" bash -c '
+  for r in apps/shop-app atoms/atom-one; do grep -q "BUNDLE_PATH: \"vendor/bundle\"" "$0/$r/.bundle/config" && [ -z "$(git -C "$0/$r" status --porcelain)" ] || exit 1; done
+  [ ! -e "$0/companions/tool/.bundle" ] && grep -q "bundle install" <<< "$1"' "$WORK/ws-clone" "$out"
+rc=0; out=$(tw_in "$WORK/ws-clone" sync 2>&1) || rc=$?
+check "only once (rc $rc)" bash -c '[ "$0" -eq 0 ] && ! grep -q "bundle install" <<< "$1"' "$rc" "$out"
+# The umbrella itself: behind, with commits of its own, both.
+GC=("${HG[@]}" -C "$WORK/ws-clone")
+rc=0; out=$(tw_in "$WS2" sync 2>&1) || rc=$?
+check "an umbrella behind its remote is fast-forwarded first: no second commit, nothing refused (rc $rc: $out)" bash -c '
+  [ "$0" -eq 0 ] && [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] && [ "$(git -C "$1/apps/shop-app" rev-parse HEAD)" = "$3" ]' \
+  "$rc" "$WS2" "$(remote_tip ws-sub release/3)" "$(remote_tip shop-app release/3)"
+"${GC[@]}" commit -q --allow-empty -m "docs: a note"
+rc=0; out=$(tw_in "$WORK/ws-clone" sync 2>&1) || rc=$?
+check "an unpushed umbrella commit is pushed even when no pointer moved (rc $rc: $out)" bash -c '
+  [ "$0" -eq 0 ] && [ "$1" = "$2" ] && grep -q "Pushed release/3" <<< "$3"' "$rc" "$(remote_tip ws-sub release/3)" "$("${GC[@]}" rev-parse HEAD)" "$out"
+"${HG[@]}" -C "$WS2" commit -q --allow-empty -m "docs: another note"; upstream atom-pub release/3
+before=$("${G2[@]}" rev-parse HEAD:atoms/atom-pub HEAD) at=$(git -C "$WS2/atoms/atom-pub" rev-parse HEAD) tip=$(remote_tip ws-sub release/3)
+rc=0; out=$(tw_in "$WS2" sync 2>&1) || rc=$?
+check "an umbrella that diverged from its remote: sync stops before any change, saying what to do (rc $rc: $out)" bash -c '
+  [ "$0" -eq 1 ] && grep -q diverged <<< "$1" && grep -q "git pull --rebase" <<< "$1" && [ "$2" = "$3" ] && [ "$4" = "$5" ] && [ "$6" = "$7" ]' "$rc" "$out" \
+  "$before" "$("${G2[@]}" rev-parse HEAD:atoms/atom-pub HEAD)" "$at" "$(git -C "$WS2/atoms/atom-pub" rev-parse HEAD)" "$tip" "$(remote_tip ws-sub release/3)"
+"${HG[@]}" -C "$WS2" pull -q --rebase --no-recurse-submodules
+rc=0; out=$(tw_in "$WS2" sync 2>&1) || rc=$?
+check "after that it goes through (rc $rc: $out)" bash -c '[ "$0" -eq 0 ] && [ "$1" = "$2" ]' "$rc" "$("${G2[@]}" rev-parse HEAD)" "$(remote_tip ws-sub release/3)"
 TW_OPTS=()
 
 # ── link, unlink, test, linked status (#89) ───────────────────────────────────
@@ -753,6 +822,7 @@ check "it is the App template's: slim CLAUDE.md, the standard database.yml, the 
   [ ! -e "$0/.devcontainer" ] && [ ! -e "$0/.thecore-template-version" ] && [ -x "$0/bin/jobs" ]' "$APP"
 check "on the image's Rails" bash -c 'grep -qE "^    rails \($1\)" "$0/Gemfile.lock"' "$APP" \
   "$("${DOCKER[@]}" run --rm "$DEV" ruby -e 'puts Gem::Specification.find_all_by_name("rails").map(&:version).max')"
+check "private, so proprietary" bash -c '[ ! -e "$0/MIT-LICENSE" ] && grep -rqi proprietary "$0/.github/workflows/ci.yml" "$0/CLAUDE.md"' "$APP"
 check "with the CI of its forge" bash -c '[ -f "$0/.github/workflows/ci.yml" ] && [ ! -e "$0/.gitlab-ci.yml" ]' "$APP"
 check "one commit on release/3, the developer's, naming the generators" bash -c '
   [ "$(git -C "$0" log --format="%s|%an <%ae>|%cn" release/3)" = "chore: new app shop-front from thecore_generators $1|Test Dev <dev@example.test>|Test Dev" ]' "$APP" "$GEN_VERSION"
@@ -858,6 +928,7 @@ USER root
 RUN printf '// next version marker\n' >> /usr/share/thecore/workspace-template/generated/.devcontainer/devcontainer.json \
     && printf '# A rule page new in the next version\n' > /usr/share/thecore/workspace-guide/rules/next-version-rule.md \
     && rm /usr/share/thecore/workspace-guide/rules/secrets.md \
+    && printf 'new in the next version\n' > /usr/share/thecore/workspace-template/owned/WORKSPACE.next \
     && echo 3.2099.12.30 > /usr/share/thecore/workspace-tool/VERSION
 DOCKERFILE
   if ! "${DOCKER[@]}" build -q --build-arg BASE="$UP_DEV" -t "$UP_REPO:$UP_NEXT" "$WORK/next-ctx" > "$WORK/next-build.log" 2>&1; then
@@ -881,6 +952,9 @@ JSON
   printf 'HOST_USER=me\n' > "$UWS/.devcontainer/.env"
   printf '\nOur own notes.\n' >> "$UWS/WORKSPACE.md"
   "${UG[@]}" add WORKSPACE.md && "${UG[@]}" -c user.name=T -c user.email=t@example.test commit -qm "docs: our notes"
+  "${UG[@]}" rm -q docs/adr/.gitkeep companions/.gitkeep && "${UG[@]}" -c user.name=T -c user.email=t@example.test commit -qm "chore: no empty folders"
+  printf '*.local\n' >> "$UWS/.gitignore" && "${UG[@]}" -c user.name=T -c user.email=t@example.test commit -qam "chore: ignore local files"
+  echo mine > "$UWS/.devcontainer/mine.local"
   mkdir -p "$UWS/apps" && printf 'staged, not part of update\n' > "$UWS/apps/staged.txt" && "${UG[@]}" add apps/staged.txt
   owned_before=$(cd "$UWS" && sha256sum WORKSPACE.md GLOSSARY.md WORKSPACE.compose.yml WORKSPACE.packages .devcontainer/.env)
   head_before=$("${UG[@]}" rev-parse HEAD)
@@ -896,6 +970,10 @@ JSON
   check "a generated file that version no longer has is removed" [ ! -e "$UWS/docs/guide/rules/secrets.md" ]
   check "the Workspace-owned files and .devcontainer/.env are untouched" \
     [ "$(cd "$UWS" && sha256sum WORKSPACE.md GLOSSARY.md WORKSPACE.compose.yml WORKSPACE.packages .devcontainer/.env)" = "$owned_before" ]
+  check "a file git ignores in a generated folder is kept" [ "$(cat "$UWS/.devcontainer/mine.local" 2> /dev/null)" = mine ]
+  check "a layout folder's .gitkeep removed on purpose does not come back" bash -c '[ ! -e "$0/docs/adr/.gitkeep" ] && [ ! -e "$0/companions/.gitkeep" ]' "$UWS"
+  check "a Workspace-owned file new in that version is created, in the update's commit" bash -c '
+    git -C "$0" show --name-only --format= HEAD | grep -qx WORKSPACE.next' "$UWS"
   check "the stamp records $UP_NEXT" [ "$(ustamp 'puts s["thecore_devcontainer"]')" = "$UP_NEXT" ]
   check "the stamp lists the new file, not the removed one" \
     bash -c 'grep -qx docs/guide/rules/next-version-rule.md <<< "$0" && ! grep -qx docs/guide/rules/secrets.md <<< "$0"' "$(ustamp 'puts s["files"].keys')"
@@ -934,6 +1012,27 @@ JSON
   rc=0; tw_in "$UWS" update --force > /dev/null 2>&1 || rc=$?
   check "there is no force flag (usage error, rc $rc)" [ "$rc" -eq 2 ]
   "${UG[@]}" checkout -q -- .devcontainer docs/guide 2> /dev/null || true
+  # files added next to the generated ones, committed or not, and edits to
+  # .gitignore's generated block: an update would lose them
+  refused() { # refused <what> <file named>
+    local rc=0 out before; before=$("${UG[@]}" status --porcelain)
+    out=$(tw_in "$UWS" update --to "$UP_NEXT" 2>&1) || rc=$?
+    check "$1: update refuses naming it and changes nothing (rc $rc)" bash -c '
+      [ "$0" -eq 1 ] && grep -qF "$1" <<< "$2" && [ "$3" = "$4" ]' "$rc" "$2" "$out" "$before" "$("${UG[@]}" status --porcelain)"
+  }
+  echo '#!/bin/bash' > "$UWS/.devcontainer/my setup.sh"
+  refused "a file added in .devcontainer/" ".devcontainer/my setup.sh"
+  rm "$UWS/.devcontainer/my setup.sh"
+  echo '# Our page' > "$UWS/docs/guide/rules/our-page.md" && "${UG[@]}" add docs/guide
+  "${UG[@]}" -c user.name=T -c user.email=t@example.test commit -qm "docs: our page" -- docs/guide
+  refused "a page added to the guide and committed" docs/guide/rules/our-page.md
+  "${UG[@]}" rm -q docs/guide/rules/our-page.md && "${UG[@]}" -c user.name=T -c user.email=t@example.test commit -qm "docs: no page" -- docs/guide
+  sed -i '/^# END thecore-workspace/i /my-ignored-file' "$UWS/.gitignore"
+  refused "a line added in .gitignore's generated block" ".gitignore (its thecore-workspace block)"
+  "${UG[@]}" checkout -q -- .gitignore
+  echo /elsewhere >> "$UWS/.gitignore"
+  rc=0; out=$(tw_in "$UWS" update 2>&1) || rc=$?
+  check "a line outside the block is the Workspace's own: update goes on (rc $rc: $(tail -1 <<< "$out"))" [ "$rc" -eq 0 ]
 
   rc=0; out=$(tw_in "$UWS" update --to 4.2100.1.1 2>&1) || rc=$?
   check "a version of another major is refused (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -qi major <<< "$1"' "$rc" "$out"
