@@ -16,6 +16,14 @@ thecore-workspace add-atom --new <gem> --summary "<one line>"             # priv
 thecore-workspace add-atom --new <gem> --summary "<one line>" --public    # public
 ```
 
+If it builds on other Thecore ATOMs, for example to extend the admin, name them now:
+
+```bash
+thecore-workspace add-atom --new <gem> --summary "<one line>" --with thecore_ui_rails_admin,thecore_settings
+```
+
+They become dependencies in the gemspec, and the small test app gets the pieces they need. A dependency you add to the gemspec afterwards does not bring those pieces, and the test app may not start. The versions are the ones your host app uses, from its `Gemfile.lock`, so the app must already have those ATOMs. If the Workspace has more than one app, say which: `--versions-from <app>`. The app itself is not changed.
+
 `--description`, `--forge` and `--owner` are there too. It generates the gem with its small test app, gives it the full CI, creates and sets up the repo on the forge, and adds it to the Workspace as `atoms/<gem>`.
 
 ## 3. First steps in it

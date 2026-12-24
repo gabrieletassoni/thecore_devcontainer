@@ -17,5 +17,8 @@ Metrics/AbcSize:
 Naming/PredicateMethod:
   AllowBangMethods: true
   AllowedMethods: [call, fetch]
+# A command's `describe` is its help text, not code.
+Metrics/ClassLength:
+  CountAsOne: [method_call]
 Metrics/ParameterLists:
   CountKeywordArgs: false
