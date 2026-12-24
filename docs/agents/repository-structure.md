@@ -54,6 +54,7 @@ thecore_devcontainer/
 │   ├── thecore-host-user.sh # Renames vscode to the host user (name, uid, gid, HOME) in a Workspace's derived image; Dockerfile.dev also copies it, so the dev image has it even on an older base (#74)
 │   ├── thecore-workspace-render.sh # Renders workspace-template/ into a Workspace: generated parts rewritten, owned parts created once (spec #75)
 │   ├── thecore-workspace-db.sh # create|drop|reset|prune an app's, ATOM's or worktree's <base>_dev/_test databases on the Workspace's Postgres (spec #75)
+│   ├── thecore-linked-prompt.sh # ` linked` in the dev image's prompt inside an app linked to local ATOMs (#89)
 │   ├── thecore-app-dir.sh  # Prints the mounted app's folder (/workspaces/app or /workspaces/project/backend); used by ~/.bashrc (Dockerfile.dev)
 │   └── thecore-motd.sh     # Warns on shell login if the project's .devcontainer predates this image's extension version; called from ~/.bashrc (Dockerfile.dev)
 ├── os/                     # APT/dpkg config copied into images
