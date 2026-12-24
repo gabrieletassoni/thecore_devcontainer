@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require "rbconfig"
 require_relative "../add_repo"
+require_relative "../atom"
 require_relative "../gem_server"
 require_relative "../gemfile_pin"
 require_relative "../new_repo"
@@ -113,8 +113,8 @@ module ThecoreWorkspace
       def after_add
         return if apps.empty?
 
-        name, version, host = gemspec
-        apps.each { |app| pin(app, name, version, host) }
+        atom = Atom.new(@root, @path)
+        apps.each { |app| pin(app, atom.gem_name, atom.version, atom.push_host) }
         say "Next, in each app: bundle install, then commit its Gemfile and Gemfile.lock."
       end
 
@@ -126,19 +126,6 @@ module ThecoreWorkspace
         File.write(gemfile, text)
         where = GemfilePin.private_source?(host) ? "in the source block of #{host}" : "from rubygems.org"
         say "Added #{name} #{GemfilePin.requirement(version)} to apps/#{app}/Gemfile, #{where}."
-      end
-
-      # The ATOM's gem name, version and private push host, read from its gemspec.
-      def gemspec
-        specs = Dir[File.join(dir, "*.gemspec")]
-        raise Error, "#{@path} has #{specs.size} gemspecs: cannot tell which gem to add" unless specs.size == 1
-
-        out = Shell.run!(RbConfig.ruby, "-e", <<~RUBY, specs.first, chdir: dir)
-          spec = Gem::Specification.load(ARGV[0]) or abort "cannot load \#{ARGV[0]}"
-          puts spec.name, spec.version, spec.metadata["allowed_push_host"].to_s
-        RUBY
-        name, version, host = out.lines(chomp: true)
-        [name, version, host.to_s.empty? ? nil : host]
       end
     end
   end

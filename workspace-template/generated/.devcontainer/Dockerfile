@@ -32,6 +32,9 @@ ENV BUNDLE_APP_CONFIG=.bundle
 USER ${HOST_USER:-vscode}
 # The host logins are bind-mounted below these: created here, they stay the
 # user's instead of root's. The dev image's .bashrc exports its own
-# BUNDLE_APP_CONFIG: the line appended last wins.
+# BUNDLE_APP_CONFIG: the line appended last wins. Its global Bundler path is the
+# old single app's folder too: without it, a folder with no path of its own (a
+# ticket's worktree) installs its gems in the image's GEM_HOME, open to every user.
 RUN mkdir -p "$HOME/.config" "$HOME/.docker" \
-    && echo 'export BUNDLE_APP_CONFIG=.bundle' >> "$HOME/.bashrc"
+    && echo 'export BUNDLE_APP_CONFIG=.bundle' >> "$HOME/.bashrc" \
+    && bundle config unset --global path
