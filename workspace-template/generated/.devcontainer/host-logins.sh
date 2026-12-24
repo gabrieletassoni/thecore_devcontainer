@@ -3,7 +3,8 @@
 # Run on the HOST by devcontainer.json's initializeCommand: creates the login
 # files and folders the devcontainer bind-mounts, when the host has none yet, so
 # a missing one never stops the container from starting. Existing ones are
-# never touched. Always exits 0.
+# never touched. No `-e`, and always exit 0: a file it cannot create must never
+# stop VS Code from opening the folder.
 mkdir -p ~/.claude ~/.config/gh ~/.config/glab-cli ~/.docker 2> /dev/null
 [ -e ~/.ssh ] || mkdir -m 700 ~/.ssh 2> /dev/null
 [ -e ~/.claude.json ] || echo '{}' > ~/.claude.json 2> /dev/null

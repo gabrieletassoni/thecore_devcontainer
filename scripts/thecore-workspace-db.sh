@@ -15,7 +15,7 @@
 #   prune   drops every *_dev/*_test database of the folder's Workspace whose
 #           folder no longer exists under apps/, atoms/ or worktrees/
 # Server and role come from libpq's PGHOST/PGUSER (the Workspace devcontainer
-# sets db/postgres). Tested by test/workspace.sh.
+# sets db/postgres); an unreachable server fails every action. Tested by test/workspace.sh.
 
 LAYOUT_DIRS=(apps atoms worktrees)
 
@@ -65,13 +65,14 @@ databases() { sql "SELECT datname FROM pg_database WHERE NOT datistemplate ORDER
 
 # The existing databases of base $1: _dev, _test and their _N copies.
 databases_of() {
-  local base=$1 d
+  local base=$1 d all
+  all=$(databases) || return
   while IFS= read -r d; do
     case $d in
       "${base}_dev" | "${base}_test") echo "$d" ;;
       "${base}_dev_"* | "${base}_test_"*) [[ ${d##*_} =~ ^[0-9]+$ ]] && echo "$d" ;;
     esac
-  done < <(databases)
+  done <<< "$all"
   return 0
 }
 
@@ -87,24 +88,25 @@ create_base() {
 }
 
 drop_base() {
-  local d
-  while IFS= read -r d; do [ -n "$d" ] && drop_db "$d"; done < <(databases_of "$1")
-  return 0
+  local d existing
+  existing=$(databases_of "$1")
+  while IFS= read -r d; do [ -z "$d" ] || drop_db "$d"; done <<< "$existing"
 }
 
 prune() {
-  local root d base keep=() k found
+  local root d base keep=() k found existing
   root=$(workspace_root "$folder")
   [ -n "$root" ] || die "$folder is not inside a Workspace (no WORKSPACE.md above it): nothing to prune against"
   for d in "${LAYOUT_DIRS[@]}"; do
     for k in "$root/$d"/*/; do [ -d "$k" ] && keep+=("$(basename "$k" | tr - _)"); done
   done
+  existing=$(databases)
   while IFS= read -r d; do
     [[ $d =~ ^(.+)_(dev|test)(_[0-9]+)?$ ]] || continue
     base=${BASH_REMATCH[1]} found=no
     for k in "${keep[@]}"; do [ "$k" = "$base" ] && found=yes; done
     [ "$found" = yes ] || drop_db "$d"
-  done < <(databases)
+  done <<< "$existing"
 }
 
 [ "$cmd" = prune ] && { prune; exit; }
