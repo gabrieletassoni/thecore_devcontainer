@@ -22,7 +22,7 @@ writes it into a Workspace. Never edit a rendered copy: change it here.
   `# BEGIN thecore-workspace` and `# END thecore-workspace` lines; the rest of the file is the
   Workspace's.
 - `rails/database.yml` is not rendered: it is the standard `database.yml` of host apps and ATOM dummy
-  apps (database names from the folder), which spec 3's generators emit; `thecore-workspace-db.sh`
+  apps (database names from the folder), which thecore_generators emits; `thecore-workspace-db.sh`
   follows the same naming rule.
 - `generated/.devcontainer/devcontainer-lock.json` locks the devcontainer features: regenerate it
   after changing them with `npx -y @devcontainers/cli@0 upgrade --workspace-folder
