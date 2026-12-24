@@ -7,6 +7,19 @@ echo "$*" >> "$FAKE_FORGE_ROOT/commands"
 cmd=$1; shift
 [ "$1" = --new ] && shift
 name=$1
-gh api --method POST --input - user/repos <<< "{\"name\":\"$name\",\"private\":false}" > /dev/null
-[ "$cmd" != new ] || mkdir "$name"
+if [ "$3" = gitlab ]; then
+  host=${GITLAB_HOST#*://}
+  id=$(glab api --hostname "$host" "namespaces/${5//\//%2F}" | ruby -rjson -e 'puts JSON.parse($stdin.read)["id"]')
+  glab api --hostname "$host" --method POST --input - projects \
+    <<< "{\"name\":\"$name\",\"path\":\"$name\",\"namespace_id\":$id}" > /dev/null
+else
+  gh api --method POST --input - user/repos <<< "{\"name\":\"$name\",\"private\":false}" > /dev/null
+fi
+if [ "$cmd" = new ]; then
+  mkdir "$name"
+  cp "$(dirname "$0")/../../../workspace-template/owned/WORKSPACE.md" "$name/"
+elif [ "$cmd" = add-atom ]; then
+  # What the real one reads the private gem server from (test/workspace-tool.sh).
+  sed -n '/^## Gem servers/,/^## Repos/s/^URL: //p' WORKSPACE.md > "$FAKE_FORGE_ROOT/gem-server"
+fi
 [ "${STUB_FAIL:-}" != "$cmd" ]
