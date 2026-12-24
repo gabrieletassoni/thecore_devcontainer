@@ -24,6 +24,7 @@ module ForgeAcceptance
   class Forge
     ISSUE_LABEL = "needs-triage"
     PAGE = 100
+    LOG_LINES = 60
 
     attr_reader :owner
 
@@ -33,9 +34,11 @@ module ForgeAcceptance
 
     private
 
+    def command = [self.class::CLI, "api"]
+
     # `<cli> api`: the parsed JSON answer (its text with raw).
     def api(method, endpoint, body = nil, raw: false)
-      cmd = [self.class::CLI, "api", "--method", method]
+      cmd = [*command, "--method", method]
       cmd += ["--header", "Content-Type: application/json", "--input", "-"] if body
       out, err, status = Open3.capture3(*cmd, endpoint, stdin_data: body ? JSON.generate(body) : "")
       unless status.success?
@@ -59,6 +62,14 @@ module ForgeAcceptance
         items.concat(list)
         return items if list.size < PAGE
       end
+    end
+
+    # The repo is about to be deleted, its logs with it: the end of a red job's goes in this run's log.
+    def print_log(name, job, endpoint)
+      log = api("GET", endpoint, raw: true)
+      puts "--- #{name}, #{job}: last #{LOG_LINES} log lines", log.lines.last(LOG_LINES).join
+    rescue Error => e
+      puts "--- #{name}, #{job}: no log (#{e.message})"
     end
   end
 end

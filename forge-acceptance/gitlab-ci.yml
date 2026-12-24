@@ -1,0 +1,110 @@
+# Nightly forge acceptance on a GitLab forge (spec #76, #94), GitLab's side of
+# .github/workflows/forge-acceptance.yml: thecore-workspace creates a Workspace, an app and an ATOM in
+# throwaway private projects of a sandbox group, their first pipeline must be green, the projects are
+# deleted, also on failure. A red night opens or comments on one needs-triage issue of the acceptance
+# project, the project in that same group whose .gitlab-ci.yml is only:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore_devcontainer/release/3/forge-acceptance/gitlab-ci.yml
+#
+# It runs on that project's pipeline schedule (or by hand), never on a push. What the forge must hold:
+#   the acceptance project   ACCEPTANCE_GITLAB_TOKEN, a masked, protected CI/CD variable: an access token
+#                            of the group, role Owner, scopes api and write_repository. Never on the
+#                            group: the throwaway projects would inherit it. Default branch protected.
+#   the sandbox group        ATOM_CI_PUBLISH_DRY_RUN=1, not protected: the new ATOM's first pipeline then
+#                            does all of its publish job but the gem push. Nothing in the group but the
+#                            acceptance project: the token is its Owner.
+#   runners                  at least two jobs at a time: this one waits for the pipelines it causes.
+# It uses the published dev image, thecore_devcontainer's latest release/3: the forge needs no
+# privileged runner to build one. See docs/agents/build-and-release.md, "Nightly forge acceptance".
+
+variables:
+  ACCEPTANCE_GROUP: $CI_PROJECT_NAMESPACE
+  ACCEPTANCE_REF: release/3 # thecore_devcontainer's ref the script comes from
+  ACCEPTANCE_DEV_IMAGE: gabrieletassoni/vscode-devcontainers-thecore:3
+  # glab is no part of the dev image (a Workspace gets it from a devcontainer feature): a release of
+  # gitlab-org/cli, its sha256 from that release's checksums.txt. A bump changes both.
+  ACCEPTANCE_GLAB_VERSION: "1.141.0"
+  ACCEPTANCE_GLAB_SHA256: 0147da1669cc0833533cc31d444294a9cac14577637eb181a327383c7a063893
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+stages:
+  - acceptance
+  - report
+
+.forge-acceptance:
+  image: $ACCEPTANCE_DEV_IMAGE
+  cache: []
+  variables:
+    GITLAB_HOST: $CI_SERVER_URL
+    GITLAB_TOKEN: $ACCEPTANCE_GITLAB_TOKEN
+    GLAB_SEND_TELEMETRY: "false"
+  before_script:
+    - |
+      rm -rf .acceptance .acceptance-glab
+      git init --quiet .acceptance
+      git -C .acceptance fetch --quiet --depth 1 https://github.com/gabrieletassoni/thecore_devcontainer.git "$ACCEPTANCE_REF"
+      git -C .acceptance checkout --quiet FETCH_HEAD
+      echo "thecore_devcontainer $ACCEPTANCE_REF: $(git -C .acceptance rev-parse HEAD)"
+    - |
+      mkdir .acceptance-glab
+      curl -fsSL --retry 3 -o .acceptance-glab/glab.tar.gz \
+        "https://gitlab.com/gitlab-org/cli/-/releases/v$ACCEPTANCE_GLAB_VERSION/downloads/glab_${ACCEPTANCE_GLAB_VERSION}_linux_amd64.tar.gz"
+      echo "$ACCEPTANCE_GLAB_SHA256  .acceptance-glab/glab.tar.gz" | sha256sum --check --quiet
+      tar -xzf .acceptance-glab/glab.tar.gz -C .acceptance-glab bin/glab
+
+forge-acceptance:
+  extends: .forge-acceptance
+  stage: acceptance
+  timeout: 2 hours
+  resource_group: forge-acceptance
+  services:
+    - name: postgres:15-bookworm # the Workspace's own, for the databases of the new app and ATOM
+      alias: db
+  variables:
+    # Leaves after_script the time to delete the projects of a run that hangs.
+    RUNNER_SCRIPT_TIMEOUT: 100m
+    RUNNER_AFTER_SCRIPT_TIMEOUT: 10m
+    POSTGRES_HOST_AUTH_METHOD: trust # Throwaway service container, gone with the job.
+    PGHOST: db
+    PGUSER: postgres
+    BUNDLE_APP_CONFIG: .bundle
+    GIT_AUTHOR_NAME: thecore-workspace acceptance
+    GIT_AUTHOR_EMAIL: acceptance@example.invalid
+  script:
+    - |
+      if [ -z "$GITLAB_TOKEN" ]; then
+        echo "- The CI/CD variable ACCEPTANCE_GITLAB_TOKEN is missing, or this branch is not protected." | tee acceptance-summary
+        exit 1
+      fi
+    - |
+      export PATH="$PWD/.acceptance-glab/bin:$PATH"
+      .acceptance/bin/forge-acceptance run --forge gitlab --owner "$ACCEPTANCE_GROUP" \
+        --id "r${CI_PIPELINE_ID}a${CI_JOB_ID}" --summary "$PWD/acceptance-summary"
+  # The script deletes them itself: this is for a run cancelled or killed before it could.
+  after_script:
+    - |
+      export PATH="$PWD/.acceptance-glab/bin:$PATH"
+      [ -z "$GITLAB_TOKEN" ] || .acceptance/bin/forge-acceptance cleanup --forge gitlab --owner "$ACCEPTANCE_GROUP" \
+        --id "r${CI_PIPELINE_ID}a${CI_JOB_ID}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - acceptance-summary
+
+# Its own job, so it also reports an acceptance job that timed out.
+forge-acceptance-report:
+  extends: .forge-acceptance
+  stage: report
+  timeout: 10 minutes
+  when: on_failure
+  script:
+    - |
+      export PATH="$PWD/.acceptance-glab/bin:$PATH"
+      .acceptance/bin/forge-acceptance report --forge gitlab --repo "$CI_PROJECT_PATH" --run-url "$CI_PIPELINE_URL" \
+        --summary "$PWD/acceptance-summary"

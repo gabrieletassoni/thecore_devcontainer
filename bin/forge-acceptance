@@ -9,8 +9,9 @@
 # Usage:
 #   bin/forge-acceptance run --forge F --owner O --id rNaM [--public] [--summary FILE] [--timeout MIN] [--poll SEC]
 #       In a container of the dev image (thecore-workspace on PATH, a Postgres at PGHOST, git identity
-#       in GIT_AUTHOR_NAME/EMAIL): `new`, `add-app --new` and `add-atom --new` into throwaway repos of
-#       O, waits for the app's and the ATOM's first run to be green, deletes the repos, also on failure.
+#       in GIT_AUTHOR_NAME/EMAIL; for gitlab, O is a group on $GITLAB_HOST): `new`,
+#       `add-app --new` and `add-atom --new` into throwaway repos of O, waits for the app's and the
+#       ATOM's first run to be green, deletes the repos, also on failure.
 #   bin/forge-acceptance cleanup --forge F --owner O --id rNaM
 #       Deletes that run's repos, for a run that was killed before it could.
 #   bin/forge-acceptance report --forge F --repo R --run-url URL [--summary FILE]

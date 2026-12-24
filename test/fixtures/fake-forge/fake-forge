@@ -190,6 +190,7 @@ def gitlab(req)
     path = bare(File.join(ROOT, "gitlab", req[:host], "#{full}.git"))
     projects[id] = { "id" => id.to_i, "key" => full, "name" => b["name"], "visibility" => b.fetch("visibility", "private"),
                      "http_url_to_repo" => path, "ssh_url_to_repo" => path,
+                     "created_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
                      "web_url" => "https://#{req[:host]}/#{full}", "protected" => {}, "unprotected" => [] }
     save
     respond 201, projects[id]
@@ -229,6 +230,84 @@ def gitlab(req)
   in ["POST", %r{\Aprojects/(\d+)/protected_tags\z}]
     projects.key?(Regexp.last_match(1)) or respond(404, { "message" => "404 Project Not Found" })
     respond 201, b
+  else
+    gitlab_acceptance(m, e, b, req[:host])
+  end
+end
+
+# What bin/forge-acceptance calls on GitLab. runs.json as for GitHub ("conclusion" is the pipeline's
+# final status, "yaml_errors" optional). FAKE_GITLAB_DELETION: "delayed", a deletion only marks and
+# renames the project and a second one, permanently_remove with its new path, removes it; "kept", that
+# second one is refused; else it goes at once. FAKE_GITLAB_UNDELETABLE=<end of a path>: 403.
+def gitlab_acceptance(m, e, b, host)
+  path, query = e.split("?", 2)
+  params = CGI.parse(query.to_s).transform_values(&:first)
+  page = lambda { |list|
+    size = params.fetch("per_page", "20").to_i
+    list.slice((params.fetch("page", "1").to_i - 1) * size, size) || []
+  }
+  find = lambda { |ref|
+    key = CGI.unescape(ref)
+    state["projects"].values.find { |p| [p["id"].to_s, p["key"]].include?(key) } ||
+      respond(404, { "message" => "404 Project Not Found" })
+  }
+  show = ->(p) { p.merge("path" => File.basename(p["key"]), "path_with_namespace" => p["key"]) }
+  case [m, path]
+  in ["GET", %r{\Agroups/([^/]+)/projects\z}]
+    group = CGI.unescape(Regexp.last_match(1))
+    respond 200, page.call(state["projects"].values.select { |p| File.dirname(p["key"]) == group }.map(&show))
+  in ["GET", %r{\Aprojects/([^/]+)\z}]
+    respond 200, show.call(find.call(Regexp.last_match(1)))
+  in ["DELETE", %r{\Aprojects/([^/]+)\z}]
+    project = find.call(Regexp.last_match(1))
+    if project["key"].end_with?(ENV.fetch("FAKE_GITLAB_UNDELETABLE", "\0"))
+      respond 403, { "message" => "403 Forbidden" }
+    end
+    mode = ENV["FAKE_GITLAB_DELETION"]
+    if params["permanently_remove"]
+      respond 400, { "message" => "Project must be marked for deletion first." } unless project["marked_for_deletion_on"]
+      respond 400, { "message" => "`full_path` is incorrect." } unless params["full_path"] == project["key"]
+      respond 403, { "message" => "403 Forbidden" } if mode == "kept"
+    elsif project["marked_for_deletion_on"]
+      respond 400, { "message" => "Project has already been marked for deletion" }
+    elsif %w[delayed kept].include?(mode)
+      project["marked_for_deletion_on"] = Time.now.utc.strftime("%Y-%m-%d")
+      project["key"] += "-deletion_scheduled-#{project['id']}"
+      save
+      respond 202, { "message" => "202 Accepted" }
+    end
+    state["projects"].delete(project["id"].to_s)
+    save
+    respond 202, { "message" => "202 Accepted" }
+  in ["GET", %r{\Aprojects/([^/]+)/(pipelines|pipelines/7|pipelines/7/jobs|jobs/\d+/trace)\z}]
+    ref, what = Regexp.last_match.captures
+    project = find.call(ref)
+    name = File.basename(project["key"])
+    run = JSON.parse(File.read(File.join(ROOT, "runs.json"))).fetch(name)
+    if what.end_with?("trace")
+      puts "log of the red job in #{name}"
+      exit 0
+    end
+    respond 200, page.call(run["jobs"]) if what.end_with?("jobs")
+    polls = project["polls"] = project.fetch("polls", 0) + (what == "pipelines" ? 1 : 0)
+    save
+    respond 502, { "message" => "502 Bad Gateway" } if polls == run["error"]
+    done = run["polls"] && polls >= run["polls"]
+    pipeline = { "id" => 7, "web_url" => "https://#{host}/#{project['key']}/-/pipelines/7", "source" => "push",
+                 "status" => done ? run["conclusion"] : "running" }
+    respond 200, pipeline.merge("yaml_errors" => run["yaml_errors"]) if what == "pipelines/7"
+    respond 200, polls == 1 ? [] : page.call([pipeline])
+  in ["GET", %r{\Aprojects/[^/]+/issues\z}]
+    respond 200, page.call(state.fetch("issues", []).select { |i| i["title"].include?(params["search"].to_s) })
+  in ["POST", %r{\Aprojects/([^/]+)/issues\z}]
+    issues = state["issues"] ||= []
+    issue = b.merge("iid" => issues.size + 1, "state" => "opened",
+                    "web_url" => "https://#{host}/#{CGI.unescape(Regexp.last_match(1))}/-/issues/#{issues.size + 1}")
+    issues << issue
+    save
+    respond 201, issue
+  in ["POST", %r{\Aprojects/[^/]+/issues/\d+/notes\z}]
+    respond 201, b.merge("id" => 1)
   else
     respond 404, { "message" => "404 Not found" }
   end

@@ -5,10 +5,11 @@ require "optparse"
 require "tmpdir"
 require_relative "forge"
 require_relative "github"
+require_relative "gitlab"
 
 # Nightly forge acceptance, the forge-neutral part: see bin/forge-acceptance.
 module ForgeAcceptance
-  FORGES = { "github" => GitHub }.freeze
+  FORGES = { "github" => GitHub, "gitlab" => GitLab }.freeze
 
   # The throwaway repos. The token can delete every repo of its owner, so nothing is ever deleted
   # unless its whole name has the shape made here (an ATOM's name turns '-' into '_').
@@ -60,6 +61,10 @@ module ForgeAcceptance
 
   # One acceptance run: create, wait, delete. Returns the problems found, [] when green.
   class Acceptance
+    # Where a private ATOM would publish its gem: add-atom --new needs a server in WORKSPACE.md, and no
+    # throwaway gem may ever reach a real one, so a name that never resolves (RFC 2606).
+    GEM_SERVER = "https://gems.example.invalid"
+
     def initialize(forge, options)
       @forge = forge
       @kind = options.fetch(:forge)
@@ -92,9 +97,18 @@ module ForgeAcceptance
       return [] unless workspace("new", Names.umbrella(@id), dir: dir)
 
       root = File.join(dir, Names.umbrella(@id))
+      name_gem_server(File.join(root, "WORKSPACE.md")) unless @public
       { "add-app" => Names.app(@id), "add-atom" => Names.atom(@id) }.filter_map do |command, name|
         name if workspace(command, "--new", name, dir: root)
       end
+    end
+
+    def name_gem_server(file)
+      text = File.read(file)
+      named = text.sub(/^## Gem servers\n/, "\\0\nURL: #{GEM_SERVER}\n")
+      raise Error, "WORKSPACE.md has no Gem servers section" if named == text
+
+      File.write(file, named)
     end
 
     def workspace(*args, dir:)
