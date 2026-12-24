@@ -5,9 +5,10 @@
 #
 # - Always rewrites the generated parts: the template's generated/ files, the
 #   Workspace guide (docs/guide/), the folders in MANAGED_DIRS replaced whole
-#   (keeping KEEP, per-host files), and the managed block of .gitignore.
+#   (keeping KEEP, per-host files, and what the Workspace's git ignores), and the managed block of .gitignore.
 # - Creates the Workspace-owned parts (the template's owned/ files) once, and
-#   never overwrites them.
+#   never overwrites them. The layout folders' .gitkeep only in a new Workspace:
+#   in one that exists they may have been removed on purpose.
 # - Asks nothing, reads no other input. Rendering twice changes nothing.
 # The template is $THECORE_WORKSPACE_TEMPLATE, else ../workspace-template next
 # to this script (a thecore_devcontainer checkout), else the dev image's
@@ -90,15 +91,16 @@ fill() {
 
 mkdir -p "$target"
 target=$(cd "$target" && pwd)
+exists=no; [ ! -f "$target/WORKSPACE.md" ] || exists=yes
 
-# Generated: managed folders emptied first (except KEEP), then every file written.
+# Generated: managed folders emptied first (except what is kept), then every file written.
 for dir in "${MANAGED_DIRS[@]}"; do
   [ -d "$target/$dir" ] || continue
   while IFS= read -r -d '' f; do
     rel=${f#"$target/"}
     keep=no
     for k in "${KEEP[@]}"; do [ "$rel" = "$k" ] && keep=yes; done
-    [ "$keep" = yes ] || rm -f "$f"
+    [ "$keep" = yes ] || git -C "$target" check-ignore -q -- "$rel" 2> /dev/null || rm -f "$f"
   done < <(find "$target/$dir" \( -type f -o -type l \) -print0)
   find "$target/$dir" -mindepth 1 -type d -empty -delete
 done
@@ -116,6 +118,7 @@ fill "$target/$REFERENCE_PAGE" "$REFERENCE_BEGIN" "$REFERENCE_END" "$reference"
 
 # Workspace-owned: created once.
 (cd "$template/owned" && find . -type f -print0) | while IFS= read -r -d '' rel; do
+  [ "$exists" = yes ] && [ "${rel##*/}" = .gitkeep ] && continue
   [ -e "$target/${rel#./}" ] || put "$template/owned/$rel" "$target/${rel#./}"
 done
 

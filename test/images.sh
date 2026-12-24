@@ -55,9 +55,9 @@ mkdir -p "$CTX/build"
 # A thecore_generators version not on rubygems.org yet: the gem bin/thecore-generators-gem built.
 cp build/thecore_generators-*.gem "$CTX/build/" 2> /dev/null || true
 
-build() { # build NAME DOCKERFILE TAG
+build() { # build NAME DOCKERFILE TAG [docker build options]
   local rc=0
-  "${DOCKER[@]}" build -f "$CTX/$2" --build-arg THECORE_VERSION="$V" -t "$3" "$CTX" > "$WORK/$1.log" 2>&1 || rc=$?
+  "${DOCKER[@]}" build -f "$CTX/$2" --build-arg THECORE_VERSION="$V" "${@:4}" -t "$3" "$CTX" > "$WORK/$1.log" 2>&1 || rc=$?
   if [ "$rc" -eq 0 ]; then ok "$1 builds"; else fail "$1 build failed ($rc): $(tail -20 "$WORK/$1.log")"; fi
   return "$rc"
 }
@@ -69,7 +69,8 @@ echo "=== builds: runtime, common, dev, deploy ==="
 built=1
 build thecore-runtime Dockerfile.runtime "$RUNTIME" || built=0
 build thecore-common Dockerfile.common "$COMMON" || built=0
-build dev Dockerfile.dev "$DEV" || built=0
+# A real major, so that the image also works as test/workspace-tool.sh's DEV_IMAGE.
+build dev Dockerfile.dev "$DEV" --build-arg THECORE_IMAGE_VERSION="$(cat version).0.0.0-$V" || built=0
 build deploy Dockerfile.deploy "$DEPLOY" || built=0
 if [ "$built" -eq 0 ]; then echo; echo "Results: $PASS passed, $FAIL failed"; exit 1; fi
 
