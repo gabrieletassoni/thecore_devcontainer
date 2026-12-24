@@ -39,6 +39,7 @@ bundle exec rake test
 Then:
 
 - **Give the repo the gem server's API key,** as a CI secret on the forge. The ATOM's CI file names it: on GitHub it is what follows `secrets.` at the end of `.github/workflows/gempush.yml`, set with `gh secret set <NAME>`; on GitLab it is the variable that the job `atom-ci-publish` of the ATOM CI line, which the file includes, gives to `GEM_HOST_API_KEY`: add it, masked, to the project or its group. Until it is there, the first pipeline is red at its last step, the publication, and only there.
+- **Commit `test/dummy/db/schema.rb`** as soon as the ATOM has migrations, and again each time you add one. `bin/rails db:migrate` in `test/dummy` writes it. The pipeline starts from an empty database and fills it from this file: without it, the tests that use your tables fail there, even when they pass on your machine.
 - **Fill in its `CLAUDE.md`**, and its line in the Repos section of `WORKSPACE.md`.
 
 The generated version, `0.1.0`, is published by that first green pipeline. For the next ones see [Releasing a gem](../releasing/gem-release.md).
