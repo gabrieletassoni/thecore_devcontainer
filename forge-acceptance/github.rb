@@ -7,11 +7,17 @@ module ForgeAcceptance
   class GitHub < Forge
     CLI = "gh"
     # The one red job that is expected: a new ATOM's first push is a release moment, so the ATOM CI
-    # line publishes its gem, and the throwaway repo has no API key on purpose. Only its gem push may
-    # fail: the line runs that job after every other one is green, and the steps before the push
-    # (SBOM, reports, draft release) must have passed too. Names of thecore's atom-ci.yml, atom-ci/v3.
+    # line publishes its gem, and the throwaway gem is never registered anywhere on purpose. Only the
+    # publish job may fail, at one step: the line runs it after every other job is green, and the
+    # steps before (SBOM, reports, draft release) must have passed too. With no API key the line asks
+    # RubyGems for a trusted-publishing credential, refused for want of a trusted publisher (#106);
+    # an ATOM still passing a key stops at the gem push itself. Names of thecore's atom-ci.yml,
+    # atom-ci/v3; each red step maps to why it is expected.
     PUBLISH_JOB = "Publish + Tag"
-    PUBLISH_STEP = "Publish the gem"
+    EXPECTED_STEPS = {
+      "Get a RubyGems credential" => "the gem has no trusted publisher",
+      "Publish the gem" => "the repo has no API key"
+    }.freeze
     FINE = %w[success skipped neutral].freeze
 
     def repos
@@ -59,11 +65,15 @@ module ForgeAcceptance
         print_log(name, job["name"], "repos/#{owner}/#{name}/actions/jobs/#{job.fetch('id')}/logs")
       end
       [unexpected.map { |job| "job #{job['name']}: #{job['conclusion']}#{failed_steps(job)}" },
-       expected.map { |job| "#{job['name']} stopped at '#{PUBLISH_STEP}', as expected: the repo has no API key" }]
+       expected.map do |job|
+         step = red_steps(job).first
+         "#{job['name']} stopped at '#{step}', as expected: #{EXPECTED_STEPS.fetch(step)}"
+       end]
     end
 
     def refused_publication?(job)
-      job["conclusion"] == "failure" && job["name"].end_with?(PUBLISH_JOB) && red_steps(job) == [PUBLISH_STEP]
+      job["conclusion"] == "failure" && job["name"].end_with?(PUBLISH_JOB) &&
+        red_steps(job).size == 1 && EXPECTED_STEPS.key?(red_steps(job).first)
     end
 
     def red_steps(job)

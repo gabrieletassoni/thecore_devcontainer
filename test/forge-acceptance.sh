@@ -25,6 +25,9 @@ GREEN='{"polls":3,"conclusion":"success","jobs":[]}'
 job() { printf '{"id":9,"name":"%s","conclusion":"%s","steps":[{"name":"Set up job","conclusion":"success"},{"name":"%s","conclusion":"failure"}]}' "$1" "$2" "$3"; }
 red() { printf '{"polls":2,"conclusion":"failure","jobs":[{"id":1,"name":"Lint","conclusion":"success"},%s]}' "$1"; }
 UNPUBLISHED=$(red "$(job 'atom-ci / Publish + Tag' failure 'Publish the gem')")
+# The line's trusted path (thecore atom-ci/v3, #106): a throwaway ATOM has no trusted publisher, so
+# its publish job stops where it asks RubyGems for a credential.
+UNREGISTERED=$(red "$(job 'atom-ci / Publish + Tag' failure 'Get a RubyGems credential')")
 
 # A fresh fake forge whose app's and ATOM's first runs are $1 and $2, holding repos that are not
 # the run's: one like a throwaway but not quite, an old and a recent leftover, another owner's.
@@ -59,6 +62,13 @@ check "the gem push refused for want of a key is expected, and said" has "Publis
 check "its repos and the old leftover are deleted, nothing else" [ "$(repos)" = "$KEPT" ]
 check "the summary says green" grep -qx Green. "$WORK/summary"
 
+forge "$GREEN" "$UNREGISTERED"
+rc=0; out=$(run) || rc=$?
+check "green when the ATOM stops at the credential request (rc $rc: $out)" [ "$rc" -eq 0 ]
+check "the credential refused for want of a trusted publisher is expected, and said" \
+  has "Publish + Tag stopped at 'Get a RubyGems credential', as expected: the gem has no trusted publisher" "$out"
+check "the summary says green" grep -qx Green. "$WORK/summary"
+
 echo "=== red nights ==="
 forge "$(red "$(job 'test / Test suite' failure 'Host app tests and coverage')")" "$GREEN"
 rc=0; out=$(run) || rc=$?
@@ -74,6 +84,14 @@ check "the publish job failing before the gem push is red (rc $rc)" bash -c '[ "
 forge "$GREEN" "$(red "$(job 'atom-ci / Publish + Tag' failure 'Publish the gem'),$(job 'atom-ci / Lint' cancelled rubocop)")"
 rc=0; run > /dev/null || rc=$?
 check "another red job next to the refused push is red (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "atom-ci / Lint: cancelled" "$1"' "$rc" "$WORK/summary"
+
+forge "$GREEN" "$(red "$(job 'atom-ci / Publish + Tag' failure 'Get a RubyGems credential'),$(job 'atom-ci / Lint' cancelled rubocop)")"
+rc=0; run > /dev/null || rc=$?
+check "another red job next to the refused credential is red (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "atom-ci / Lint: cancelled" "$1"' "$rc" "$WORK/summary"
+
+forge "$GREEN" "$(red "$(job 'atom-ci / Lint' failure 'Get a RubyGems credential')")"
+rc=0; run > /dev/null || rc=$?
+check "the credential step's name in another job is red (rc $rc)" [ "$rc" -eq 1 ]
 
 forge '{"polls":2,"conclusion":"startup_failure","jobs":[]}' "$GREEN"
 rc=0; run > /dev/null || rc=$?
