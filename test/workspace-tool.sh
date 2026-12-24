@@ -548,6 +548,22 @@ check "and gives the apps and ATOMs git checked out add-app's Bundler path, thei
   [ ! -e "$0/companions/tool/.bundle" ] && grep -q "bundle install" <<< "$1"' "$WORK/ws-clone" "$out"
 rc=0; out=$(tw_in "$WORK/ws-clone" sync 2>&1) || rc=$?
 check "only once (rc $rc)" bash -c '[ "$0" -eq 0 ] && ! grep -q "bundle install" <<< "$1"' "$rc" "$out"
+# add-atom --new --with: refused before a forge is asked for or anything written
+# (this Workspace has two apps, without a Gemfile.lock)
+with_refused() { # with_refused <what> <exit code> <text> <add-atom options>...
+  local what=$1 want=$2 text=$3 rc=0 out; shift 3
+  out=$(tw_in "$WS2" add-atom "$@" 2>&1) || rc=$?
+  check "$what (rc $rc: $out)" bash -c '[ "$0" = "$1" ] && grep -qF -- "$2" <<< "$3" && [ ! -e "$4/atoms/orders" ]' "$rc" "$want" "$text" "$out" "$WS2"
+}
+with_refused "--with without --new is a usage error" 2 "--with only with --new" "$REMOTES/atom-one.git" --with atom_one
+with_refused "with several apps --with asks which one gives the versions, naming them" 2 "--versions-from (crm, shop-app)" --new orders --public --with atom_one
+with_refused "--versions-from a missing app is refused" 1 "no app apps/nope" --new orders --public --with atom_one --versions-from nope
+with_refused "an app with no Gemfile.lock is refused" 1 "apps/crm has no Gemfile.lock" --new orders --public --with atom_one --versions-from crm
+printf 'GEM\n  remote: https://rubygems.org/\n  specs:\n    atom_one (3.4.2)\n      other (~> 1.0)\n' > "$WS2/apps/crm/Gemfile.lock"
+with_refused "an ATOM the app does not resolve is refused, naming it only" 1 "does not have other, no_such:" --new orders --public --with atom_one,other --with no_such --versions-from crm
+with_refused "a malformed name is a usage error" 2 "'bad name'" --new orders --public --with "atom_one,bad name" --versions-from crm
+with_refused "--versions-from without --with is a usage error" 2 "only for --with" --new orders --public --versions-from crm
+rm "$WS2/apps/crm/Gemfile.lock"
 # The umbrella itself: behind, with commits of its own, both.
 GC=("${HG[@]}" -C "$WORK/ws-clone")
 rc=0; out=$(tw_in "$WS2" sync 2>&1) || rc=$?
@@ -883,6 +899,17 @@ check "its databases exist" bash -c '[[ " $0 " == *" stock_levels_dev "* ]]' "$(
 rc=0; out=$(in_ws "$ATOM" 'bundle install --quiet && (cd test/dummy && bin/rails db:prepare) && bundle exec rake test && rubocop' 2>&1) || rc=$?
 check "its own suite and lint pass as generated (rc $rc: $(tail -5 <<< "$out" | tr '\n' ' '))" \
   bash -c '[ "$0" -eq 0 ] && grep -qE "^[1-9][0-9]* runs?, .* 0 failures, 0 errors" <<< "$1"' "$rc" "$out"
+
+# an ATOM on a Thecore one: the only app gives the versions, and its Dummy app,
+# written for the dependency, boots
+rc=0; out=$(tw_in "$WS3" add-atom --new pub_dep --public --with thecore_ui_rails_admin --owner https://github.com/test-dev 2>&1) || rc=$?
+want=$(sed -nE 's/^    thecore_ui_rails_admin \(([0-9]+\.[0-9]+).*/~> \1/p' "$APP/Gemfile.lock")
+check "add-atom --new --with thecore_ui_rails_admin declares it at the app's version, $want (rc $rc: $(tail -3 <<< "$out" | tr '\n' ' '))" bash -c '
+  [ "$0" -eq 0 ] && [ -n "$2" ] && grep -qE "add_dependency .thecore_ui_rails_admin., .$2.$" "$1/pub_dep.gemspec"' "$rc" "$WS3/atoms/pub_dep" "$want"
+check "and changes nothing in the app" cmp -s "$WORK/shop-front-Gemfile" "$APP/Gemfile"
+rc=0; out=$(in_ws "$WS3/atoms/pub_dep" 'bundle install --quiet && (cd test/dummy && bin/rails db:prepare && bin/rails runner "Rails.application.eager_load!; puts [Ability, ApplicationCable::Connection].inspect") && bundle exec rake test' 2>&1) || rc=$?
+check "its Dummy app boots, eager loaded, and its suite passes (rc $rc: $(tail -5 <<< "$out" | tr '\n' ' '))" \
+  bash -c '[ "$0" -eq 0 ] && grep -qF "[Ability, ApplicationCable::Connection]" <<< "$1" && grep -qE "^[1-9][0-9]* runs?, .* 0 failures, 0 errors" <<< "$1"' "$rc" "$out"
 
 # a public ATOM, on GitHub
 reset_calls
