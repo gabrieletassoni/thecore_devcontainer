@@ -1,6 +1,6 @@
 # Repository structure
 
-> Moved verbatim from `CLAUDE.md` on 2026-11-11 (the three images, annotated file tree, entrypoint note). `CLAUDE.md` points here; keep this file accurate whenever the behaviour it describes changes.
+> Moved verbatim from `CLAUDE.md` on 2026-11-11 (the images, annotated file tree, entrypoint note). `CLAUDE.md` points here; keep this file accurate whenever the behaviour it describes changes.
 
 ## Images
 
@@ -17,7 +17,7 @@ Four images are produced, built in this order:
 ```
 thecore_devcontainer/
 ├── bin/                    # Build orchestration scripts
-│   ├── check-ci-versions   # CI: fails when compose images (the Workspace template's db included) / both bases' Ruby (Dockerfile.common, Dockerfile.runtime) / the workflows' Trivy drift from the ATOM CI line's ci/versions.yml
+│   ├── check-ci-versions   # CI: fails when compose images (the Workspace template's db included), GitLab CI files' images (forge-acceptance/gitlab-ci.yml) / both bases' Ruby (Dockerfile.common, Dockerfile.runtime) / the workflows' Trivy drift from the ATOM CI line's ci/versions.yml
 │   ├── check-workspace-guide # CI (blocking): the Workspace guide's consistency check: commands in the reference and CLAUDE.md, rule imports, by-hand pages, links (spec #77)
 │   ├── build               # Main entry point: runs the four builds in order (runtime, common, dev, deploy)
 │   ├── build-runtime       # Delegates to build-image (thecore-runtime)
@@ -29,7 +29,7 @@ thecore_devcontainer/
 │   ├── thecore-generators-gem # Builds an unpublished thecore_generators gem from a checkout into build/, for local builds of Dockerfile.dev (#92)
 │   ├── hooks/
 │   │   └── published-gem.sh      # Pre-build hook: no locally built thecore_generators gem in a published image (#92)
-│   ├── version.sh          # Exports versioning variables (sourced only by build-image)
+│   ├── version.sh          # Exports versioning variables (sourced by build-image, and by the workflows that need the version)
 │   └── docker-push.sh      # Pushes built images to Docker Hub (sourced only by build-image)
 ├── docker/                 # Production runtime configs
 │   ├── Dockerfile          # Default app Dockerfile (app-compile.sh fallback when the app has none): two stages, gems on thecore-common, app on thecore (#78); bundle clean drops old cached gems (#65)
@@ -71,7 +71,7 @@ thecore_devcontainer/
 │   ├── host-identity.sh          # initializeCommand of a Workspace devcontainer, on the host: writes HOST_USER/UID/GID/HOME to .devcontainer/.env (#74); canonical copy
 │   └── library-scripts/
 ├── workspace-template/     # The single Workspace template (dev image: /usr/share/thecore/workspace-template/); README says how to add files
-│   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept: derived Dockerfile installing WORKSPACE.packages, compose with db and the system-tests profile, features locked in devcontainer-lock.json, ldap-users.ldif), CLAUDE.md (imports WORKSPACE.md and the rule pages)
+│   ├── generated/          # always rewritten: .devcontainer/ (replaced whole, .env kept: derived Dockerfile installing WORKSPACE.packages, compose with db and the system-tests profile, features locked in devcontainer-lock.json, ldap-users.ldif, whose random passwords test-credentials.sh writes to .env), CLAUDE.md (imports WORKSPACE.md and the rule pages)
 │   ├── owned/              # created once: WORKSPACE.md, WORKSPACE.compose.yml, WORKSPACE.packages, GLOSSARY.md, docs/adr/, layout folders
 │   ├── rails/database.yml  # not rendered: the standard database.yml of host apps and ATOM dummies (names from the folder)
 │   └── gitignore.block     # the managed block of the Workspace's .gitignore

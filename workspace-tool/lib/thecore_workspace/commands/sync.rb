@@ -1,13 +1,15 @@
 # frozen_string_literal: true
 
-require "open3"
 require_relative "../workspace"
 require_relative "../submodule"
+require_relative "../bundler"
+require_relative "../umbrella"
 
 module ThecoreWorkspace
   module Commands
-    # `sync`: every clean, initialised submodule fast-forwarded to its tracked
-    # branch's tip, the pointers recorded in one umbrella commit, pushed.
+    # `sync`: the umbrella fast-forwarded to its remote, every clean, initialised
+    # submodule to its tracked branch's tip, the pointers recorded in one umbrella
+    # commit, and whatever the umbrella has to push, pushed.
     class Sync < Command
       MESSAGE = "chore(workspace): sync submodule pointers"
 
@@ -18,32 +20,59 @@ module ThecoreWorkspace
                use_when: "after merges in the Workspace's repos, to bring the checkouts and the umbrella's " \
                          "pointers up to date; it never touches a submodule with work in progress.",
                flows: "none: a person runs it; no skill flow moves the umbrella's pointers.",
-               details: "For each initialised submodule: fetch, then fast-forward its tracked branch " \
+               details: "First the umbrella itself: fetched and fast-forwarded to its remote branch. When both have " \
+                        "commits of their own it stops there, before changing anything. " \
+                        "For each initialised submodule: fetch, then fast-forward its tracked branch " \
                         "(release/<N>, a companion's default branch) to origin's tip; a detached checkout " \
                         "already on origin's branch is put on that branch. A submodule with local changes, " \
                         "unpushed commits or on another branch is skipped and named, and sync still exits 0. " \
+                        "An app or ATOM with no local Bundler path (checked out by hand) gets add-app's, " \
+                        "vendor/bundle: run bundle install there again. " \
                         "The moved pointers go in one commit '#{MESSAGE}', pushed to the umbrella's " \
-                        "remote (none: it says so)."
+                        "remote with any other commit it still lacks, such as add-app's (no remote: it says so)."
 
       def run(args)
         usage! unless args.empty?
         root = Workspace.root
         identity = Git.identity_env
-        moved = []
-        skipped = []
-        Submodule.all(root).select(&:initialised?).each do |s|
-          reason = move(s)
-          reason ? skipped << "#{s.path}: #{reason}" : (moved << s.path if s.state.moved?)
-        end
+        umbrella = Umbrella.new(root)
+        updated = umbrella.fast_forward!
+        say "Fast-forwarded the umbrella's #{umbrella.branch} to #{umbrella.remote}." if updated
+        submodules = Submodule.all(root).select(&:initialised?)
+        bundler_paths(submodules)
+        moved, skipped = move_all(submodules)
         record(root, moved, identity)
+        push(umbrella)
         say "Skipped (left as they are, pointers not moved):\n  #{skipped.join("\n  ")}" unless skipped.empty?
       end
 
       private
 
+      # [the paths whose pointer moved, "path: why" of the skipped ones]
+      def move_all(submodules)
+        moved = []
+        skipped = []
+        submodules.each do |s|
+          reason = move(s)
+          reason ? skipped << "#{s.path}: #{reason}" : (moved << s.path if s.state.moved?)
+        end
+        [moved, skipped]
+      end
+
+      # add-app's and add-atom's local Bundler path, for the ones git checked out.
+      def bundler_paths(submodules)
+        set = submodules.select do |s|
+          s.path.start_with?("apps/", "atoms/") && !s.git("ls-files", ".bundle/config").to_s.include?("config") &&
+            Bundler.local_path!(s.dir)
+        end
+        return if set.empty?
+
+        say "Gems now go in vendor/bundle (run bundle install there):\n  #{set.map(&:path).join("\n  ")}"
+      end
+
       # Moves the submodule to its tracked tip; returns why it was skipped, or nil.
       def move(submodule)
-        return "fetch failed" unless submodule.fetch?
+        return "fetch failed" unless submodule.fetch
 
         state = submodule.state
         reason = skip_reason(submodule, state)
@@ -83,19 +112,14 @@ module ThecoreWorkspace
 
         Git.run!(root, "commit", "-q", "-m", MESSAGE, "--", *moved, env: identity)
         say "Moved and recorded:\n  #{moved.join("\n  ")}"
-        push(root)
       end
 
-      def push(root)
-        branch = Git.run!(root, "symbolic-ref", "--short", "HEAD").strip
-        remotes = Git.run!(root, "remote").split
-        remote = remotes.include?("origin") ? "origin" : remotes.first
-        upstream, _err, status = Open3.capture3("git", "-C", root, "config", "--get", "branch.#{branch}.remote")
-        remote = upstream.strip if status.success? && !upstream.strip.empty?
-        return say("The umbrella has no remote: the commit was not pushed.") unless remote
+      def push(umbrella)
+        return say("The umbrella has no remote: nothing was pushed.") unless umbrella.remote
+        return unless umbrella.unpushed?
 
-        Git.run!(root, "push", "-q", remote, "HEAD:refs/heads/#{branch}")
-        say "Pushed #{branch} to #{remote}."
+        umbrella.push!
+        say "Pushed #{umbrella.branch} to #{umbrella.remote}."
       end
     end
   end

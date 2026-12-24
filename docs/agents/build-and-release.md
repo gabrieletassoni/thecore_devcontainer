@@ -54,7 +54,7 @@ No additional configuration is needed beyond the secrets.
 
 `.github/workflows/trivy.yml` scans the published images after every successful build and fails the nightly run on findings; see `docs/agents/security-scanning.md`.
 
-`.github/workflows/ci-versions.yml` (every push, PRs to `release/3`, nightly at 03:00 UTC, manual) runs `test/ci-versions-drift.sh` and then `bin/check-ci-versions`, which fetches `ci/versions.yml` from the ATOM CI line (`gabrieletassoni/thecore`, branch `atom-ci/v3`, ADR 0011 there) from raw.githubusercontent.com and fails, naming the file, service and both versions, when a compose service's literal image is one the line pins (`ATOM_CI_*_IMAGE`, matched by image name: today `ATOM_CI_POSTGRES_IMAGE` against `docker/docker-compose.yml`'s `db` and the Workspace template's `workspace-template/generated/.devcontainer/docker-compose.yml` `db`, which must also exist with a literal image, spec #75) with another tag, or when the `FROM ruby:<version>` of either base (`Dockerfile.common`, `Dockerfile.runtime`) differs from `ATOM_CI_RUBY_VERSION`. Services the line doesn't pin (port-forward, selenium, ldap, `${VARIABLE}` images) are ignored. Once the line pins Trivy (`ATOM_CI_TRIVY_VERSION`, `ATOM_CI_TRIVY_IMAGE` by digest, thecore#52), every workflow step that installs Trivy (`aquasecurity/trivy-action` or `setup-trivy` without `skip-setup-trivy: true`, today `.github/workflows/trivy.yml`) must set `version: v<that version>` (the action installs Trivy by release, so a version, not a digest, is what can be held there), and a compose service on an `aquasec/trivy` image must be `ATOM_CI_TRIVY_IMAGE`, digest included (the same rule as every `ATOM_CI_*_IMAGE`); a line without the Trivy keys leaves Trivy unchecked. `scripts/image-sbom.sh` has no copy to check: it reads `ATOM_CI_TRIVY_IMAGE` from the line itself and refuses one without a digest. A bump on the line therefore turns this red until the same bump lands here. `ATOM_CI_VERSIONS_URL` overrides the source; `--versions FILE` (or `ATOM_CI_VERSIONS_FILE`) reads a local copy. `scripts/image-sbom.sh` reads the line's versions through the same two variables.
+`.github/workflows/ci-versions.yml` (every push, PRs to `release/3`, nightly at 03:00 UTC, manual) runs `test/ci-versions-drift.sh` and then `bin/check-ci-versions`, which fetches `ci/versions.yml` from the ATOM CI line (`gabrieletassoni/thecore`, branch `atom-ci/v3`, ADR 0011 there) from raw.githubusercontent.com and fails, naming the file, service and both versions, when a compose service's literal image is one the line pins (`ATOM_CI_*_IMAGE`, matched by image name: today `ATOM_CI_POSTGRES_IMAGE` against `docker/docker-compose.yml`'s `db` and the Workspace template's `workspace-template/generated/.devcontainer/docker-compose.yml` `db`, which must also exist with a literal image, spec #75) with another tag, or when the `FROM ruby:<version>` of either base (`Dockerfile.common`, `Dockerfile.runtime`) differs from `ATOM_CI_RUBY_VERSION`. The images and services of a GitLab CI file (`*gitlab-ci.yml`, today `forge-acceptance/gitlab-ci.yml`'s Postgres) follow the same rule. Services the line doesn't pin (port-forward, selenium, ldap, `${VARIABLE}` images) are ignored. Once the line pins Trivy (`ATOM_CI_TRIVY_VERSION`, `ATOM_CI_TRIVY_IMAGE` by digest, thecore#52), every workflow step that installs Trivy (`aquasecurity/trivy-action` or `setup-trivy` without `skip-setup-trivy: true`, today `.github/workflows/trivy.yml`) must set `version: v<that version>` (the action installs Trivy by release, so a version, not a digest, is what can be held there), and a compose service on an `aquasec/trivy` image must be `ATOM_CI_TRIVY_IMAGE`, digest included (the same rule as every `ATOM_CI_*_IMAGE`); a line without the Trivy keys leaves Trivy unchecked. `scripts/image-sbom.sh` has no copy to check: it reads `ATOM_CI_TRIVY_IMAGE` from the line itself and refuses one without a digest. A bump on the line therefore turns this red until the same bump lands here. `ATOM_CI_VERSIONS_URL` overrides the source; `--versions FILE` (or `ATOM_CI_VERSIONS_FILE`) reads a local copy. `scripts/image-sbom.sh` reads the line's versions through the same two variables.
 
 ### Nightly forge acceptance
 
@@ -93,7 +93,7 @@ bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]
 - `DOCKERUSER` (default: `gabrieletassoni`, override via env)
 - Three-tag strategy: `:latest`, `:MAJOR`, `:DOCKERVERSION`
 - `--build-arg THECORE_VERSION="${MAJOR}"` injection
-- Sourcing `bin/version.sh` and `bin/docker-push.sh`
+- Sourcing `bin/version.sh` and `bin/docker-push.sh` (no other build script does; `main.yml` and `forge-acceptance.yml` source `bin/version.sh` for the version alone)
 - Pre-build hook invocation (optional third argument, run as a subprocess)
 
 Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/published-gem.sh`, which removes a locally built thecore_generators gem from `build/` (below).
@@ -107,6 +107,16 @@ Pre-build hooks live in `bin/hooks/`. Currently: `bin/hooks/published-gem.sh`, w
 - The `scripts/` directory is copied into images at `/usr/bin/` (making scripts globally available)
 - The `docker/` directory is copied into images at `/etc/thecore/docker/`
 - Ruby and Rails never float to whatever is current at build time: the `FROM` of both bases names the full Ruby patch, equal to the host apps' `.ruby-version`, and `Dockerfile.dev` installs Rails with a minimum 8.1 patch (`~> 8.1.4, >= 8.1.4.1`: that release or a later 8.1.x, never 8.2). Bump both by hand together with the apps (`docs/adr/0003-ruby-and-rails-versions-pinned.md`, `test/version-pins.sh`).
+
+### Image sizes
+
+What the slim bases gained (spec #74, #78, #79), in MB as `docker image inspect` gives them. `test/images.sh` prints the four at every run and fails past the runtime budget (570 MB): add a row when a change moves them noticeably, so a regression is visible.
+
+| Date | runtime | common | dev | deploy |
+| --- | --- | --- | --- | --- |
+| 2026-12-23, before (published `:3`) | none | 2164 | 2990 | 2169 |
+| 2026-12-23, after #78 and #79 | 538 | 1894 | 1983 | 543 |
+| 2026-12-24, with thecore_generators and rubocop (#92) | 538 | 1894 | 2034 | 543 |
 
 ## thecore_generators in the dev image
 

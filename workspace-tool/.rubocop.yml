@@ -13,5 +13,12 @@ Metrics/MethodLength:
   Max: 20
 Metrics/AbcSize:
   Max: 25
+# Commands that also say whether they did it: fetch, local_path!, fast_forward!.
+Naming/PredicateMethod:
+  AllowBangMethods: true
+  AllowedMethods: [call, fetch]
+# A command's `describe` is its help text, not code.
+Metrics/ClassLength:
+  CountAsOne: [method_call]
 Metrics/ParameterLists:
   CountKeywordArgs: false

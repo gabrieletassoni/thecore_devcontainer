@@ -8,7 +8,7 @@
 #   moves HOME to <home>; the user keeps `sudo` (group-based sudoers rule,
 #   passwordless) and `docker`.
 # - <gid> already taken by another group (gid 20 on macOS): that group becomes
-#   the user's primary group, no group is renamed.
+#   the user's primary group, no group is renamed, on this run or a later one.
 # - <uid> already taken by another user: fails, naming both.
 # - Any value empty (a Windows host): warns and changes nothing, the user stays
 #   `vscode`.
@@ -44,19 +44,27 @@ owner=$(getent passwd "$uid" | cut -d: -f1)
 [ -z "$owner" ] || [ "$owner" = "$current" ] \
   || die "uid $uid is taken by user $owner in the image; cannot give it to $user (renamed from $FROM_USER)"
 
-# Primary group: the existing group with <gid>, or the user's own group renamed.
+# Primary group: the existing group with <gid>, or the user's own group renamed
+# and renumbered. Only the user's own group (vscode's, or <user>'s after a
+# previous run) is ever renamed, renumbered or deleted, never one of the
+# image's, which the user may be in from a previous run.
 old_group=$(id -gn "$current")
+own=no
+if [ "$old_group" = "$FROM_USER" ] || [ "$old_group" = "$user" ]; then own=yes; fi
 taken=$(getent group "$gid" | cut -d: -f1)
 if [ -n "$taken" ] && [ "$taken" != "$old_group" ]; then
   usermod -g "$gid" "$current"
-  # The old private group, now nobody's primary group, goes with the rename.
-  [ "$old_group" = "$FROM_USER" ] && groupdel "$old_group" 2> /dev/null || true
-else
+  # The old own group, now nobody's primary group, goes with the rename.
+  [ "$own" = no ] || groupdel "$old_group" 2> /dev/null || true
+elif [ "$own" = yes ]; then
   if [ "$old_group" != "$user" ]; then
     getent group "$user" > /dev/null && die "group $user already exists in the image with another gid than $gid"
     groupmod -n "$user" "$old_group"
   fi
   [ "$(getent group "$user" | cut -d: -f3)" = "$gid" ] || groupmod -g "$gid" "$user"
+elif [ -z "$taken" ]; then
+  groupadd -g "$gid" "$user"
+  usermod -g "$gid" "$current"
 fi
 
 [ "$current" = "$user" ] || usermod -l "$user" "$current"

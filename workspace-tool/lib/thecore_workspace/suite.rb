@@ -9,7 +9,7 @@ module ThecoreWorkspace
   class Suite
     ENVIRONMENT = { "RAILS_ENV" => "test" }.freeze
 
-    attr_reader :path, :result
+    attr_reader :path
 
     def initialize(root, path, linked: false)
       @dir = File.join(root, path)
@@ -18,20 +18,28 @@ module ThecoreWorkspace
     end
 
     def run
-      return @result = "not run: no Gemfile (submodule not initialised?)" unless File.file?(File.join(@dir, "Gemfile"))
+      return @state = :not_run unless File.file?(File.join(@dir, "Gemfile"))
 
-      @result = "passed"
+      @state = :passed
       steps.each do |dir, *cmd|
         status = Bundler.run(dir, *cmd, frozen: frozen?, env: ENVIRONMENT)
         next if status.zero?
 
-        @result = "FAILED (#{cmd.join(' ')}: exit #{status})"
-        break
+        @failure = "#{cmd.join(' ')}: exit #{status}"
+        break @state = :failed
       end
     end
 
-    def failed?
-      result.start_with?("FAILED")
+    def failed? = @state == :failed
+    def not_run? = @state == :not_run
+
+    # The state in the summary's words.
+    def result
+      case @state
+      when :failed then "FAILED (#{@failure})"
+      when :not_run then "not run: no Gemfile (submodule not initialised?)"
+      else @state.to_s
+      end
     end
 
     private

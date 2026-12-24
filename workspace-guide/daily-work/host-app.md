@@ -59,7 +59,7 @@ docker compose -p my-workspace -f .devcontainer/docker-compose.yml -f WORKSPACE.
   --profile system-tests up -d selenium openldap
 ```
 
-Then `bin/rails test:system` in the app. `openldap` is a test LDAP server, for the apps that log in through one. The same command with `stop selenium openldap` instead of `up -d selenium openldap` stops them.
+Then `bin/rails test:system` in the app. `openldap` is a test LDAP server, for the apps that log in through one: host `ldap`, port 389, base `dc=example,dc=com`, administrator `cn=admin,dc=example,dc=com` and one user, `ldap.user@example.com`. Their passwords are random and of your checkout only ([Secrets](../rules/secrets.md)): a test reads them from the environment, `ENV.fetch("SYSTEM_TESTS_LDAP_ADMIN_PASSWORD")` and `ENV.fetch("SYSTEM_TESTS_LDAP_USER_PASSWORD")`, and never writes one down. The same command with `stop selenium openldap` instead of `up -d selenium openldap` stops them.
 
 ## When something is strange
 

@@ -45,7 +45,11 @@ module ThecoreWorkspace
 
     # The Thecore major, the first part of the version.
     def major
-      version[/\A\d+/].to_i
+      number = version[/\A\d+/]
+      return number.to_i if number
+
+      raise Error, "this image's version, '#{version}', names no Thecore major: build it with " \
+                   "--build-arg THECORE_IMAGE_VERSION=<major>.0.0.0-local"
     end
 
     # The path of one of thecore_devcontainer's scripts: the checkout's own when

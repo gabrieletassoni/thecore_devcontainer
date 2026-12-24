@@ -2,7 +2,6 @@
 
 require_relative "workspace"
 require_relative "bundler"
-require_relative "local_excludes"
 require_relative "submodule"
 
 module ThecoreWorkspace
@@ -22,6 +21,7 @@ module ThecoreWorkspace
       if already_added?
         say "#{@path} is already in the Workspace."
       else
+        refuse_taken_folder!
         add(identity)
       end
       after_add
@@ -38,8 +38,11 @@ module ThecoreWorkspace
     def check_apps!; end
     def after_add; end
 
-    def already_added?
-      return false unless File.exist?(dir) || Submodule.all(@root).any? { |s| s.path == @path }
+    # Whether the repo is in the Workspace and that is fine (add-atom --app).
+    def already_added? = false
+
+    def refuse_taken_folder!
+      return unless File.exist?(dir) || Submodule.all(@root).any? { |s| s.path == @path }
 
       raise Error, "#{@path} already exists in the Workspace"
     end
@@ -62,7 +65,7 @@ module ThecoreWorkspace
     def add_submodule(branch, identity)
       Git.run!(@root, "submodule", "add", "-q", *(branch ? ["-b", branch] : []), "--", @url, @path)
       Git.run!(@root, "submodule", "absorbgitdirs", "--", @path)
-      bundler_config if rails?
+      Bundler.local_path!(dir) if rails?
       Git.run!(@root, "commit", "-q", "-m", "chore(workspace): add #{self.class::KIND} #{File.basename(@path)}",
                "--", ".gitmodules", @path, env: identity)
       say "Added #{@path} from #{@url}, tracking #{branch || 'its default branch'}, and committed it in the umbrella."
@@ -76,15 +79,6 @@ module ThecoreWorkspace
         if status.exitstatus == 2
 
       raise Error, "cannot read #{@url}: #{err.strip}"
-    end
-
-    # The local Bundler config: gems in the repo's own vendor/bundle, which git
-    # does not see.
-    def bundler_config
-      return unless File.file?(File.join(dir, "Gemfile"))
-
-      Bundler.config!(dir, "set", "--local", "path", LocalExcludes::BUNDLE_PATH)
-      LocalExcludes.add(dir, LocalExcludes::BUNDLER)
     end
 
     def create_databases

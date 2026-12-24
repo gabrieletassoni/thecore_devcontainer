@@ -14,7 +14,10 @@
 # Every call is appended to $FAKE_FORGE_ROOT/calls.jsonl:
 #   {"cli":"gh","host":"github.com","method":"POST","endpoint":"user/repos","body":{...}}
 # Environment: FAKE_FORGE_ROOT (required), FAKE_GH_LOGIN (the authenticated
-# GitHub user, default test-dev), FAKE_GH_AUTH=none (gh is not logged in).
+# GitHub user, default test-dev), FAKE_GH_AUTH=none (gh is not logged in),
+# FAKE_GH_PLAN (the plan of the user and of every organisation, default pro;
+# "hidden": not in the answer, as for a login that may not see it). On the plans
+# free and hidden, a private repo's rulesets are refused, as GitHub's free plan does.
 
 require "json"
 require "fileutils"
@@ -66,6 +69,18 @@ def branch?(repo, branch)
   system("git", "-C", repo, "rev-parse", "-q", "--verify", "refs/heads/#{branch}", out: File::NULL, err: File::NULL)
 end
 
+def github_account(login, type)
+  plan = ENV.fetch("FAKE_GH_PLAN", "pro")
+  { "login" => login, "type" => type }.merge(plan == "hidden" ? {} : { "plan" => { "name" => plan } })
+end
+
+# GitHub's answer on the rulesets of a private repo in the free plan.
+def refuse_rulesets_on_the_free_plan(repo)
+  return unless repo["private"] && %w[free hidden].include?(ENV.fetch("FAKE_GH_PLAN", "pro"))
+
+  respond 403, { "message" => "Upgrade to GitHub Pro or make this repository public to enable this feature." }
+end
+
 def github(req)
   if ENV["FAKE_GH_AUTH"] == "none"
     warn "To get started with GitHub CLI, please run:  gh auth login"
@@ -77,7 +92,14 @@ def github(req)
   b = req[:body] || {}
   case [m, e]
   in ["GET", "user"]
-    respond 200, { "login" => login, "type" => "User" }
+    respond 200, github_account(login, "User")
+  in ["GET", %r{\Aorgs/([^/]+)\z}]
+    org = Regexp.last_match(1)
+    respond 404, { "message" => "Not Found" } if org.start_with?("missing")
+    respond 200, github_account(org, "Organization")
+  in ["GET", %r{\Aorgs/([^/]+)/repos\?}]
+    org = Regexp.last_match(1)
+    respond 200, state["projects"].values.select { |r| r["full_name"].start_with?("#{org}/") && r["private"] }
   in ["POST", %r{\A(?:user|orgs/([^/]+))/repos\z}]
     owner = Regexp.last_match(1) || login
     full = "#{owner}/#{b.fetch('name')}"
@@ -103,10 +125,15 @@ def github(req)
     save
     respond 200, repo
   in ["POST", %r{\Arepos/([^/]+/[^/]+)/rulesets\z}]
-    state["projects"].key?(Regexp.last_match(1)) or respond(404, { "message" => "Not Found" })
+    repo = state["projects"][Regexp.last_match(1)] or respond(404, { "message" => "Not Found" })
+    refuse_rulesets_on_the_free_plan(repo)
     state["next_id"] += 1
     save
     respond 201, b.merge("id" => state["next_id"])
+  in ["GET", %r{\Arepos/([^/]+/[^/]+)/rulesets\z}]
+    repo = state["projects"][Regexp.last_match(1)] or respond(404, { "message" => "Not Found" })
+    refuse_rulesets_on_the_free_plan(repo)
+    respond 200, []
   else
     github_acceptance(m, e, b)
   end

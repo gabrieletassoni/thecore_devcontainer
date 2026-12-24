@@ -176,6 +176,27 @@ run_check "$tree"
 expect_drift "a pinned image under .devcontainer/ is checked too" \
   ".devcontainer/docker-compose.yml" "db" "postgres:14" "postgres:15-bookworm"
 
+echo "Drift in a GitLab CI file"
+tree=$(make_tree gitlab-ci)
+mkdir -p "$tree/forge-acceptance"
+cat > "$tree/forge-acceptance/gitlab-ci.yml" <<'YAML'
+stages: [acceptance]
+.base:
+  image: $DEV_IMAGE
+acceptance:
+  extends: .base
+  services:
+    - name: postgres:15-bookworm
+      alias: db
+    - redis:7
+YAML
+run_check "$tree"
+expect_pass "a GitLab CI file whose service is the pinned image passes, others ignored"
+sed -i 's/postgres:15-bookworm/postgres:14-bookworm/' "$tree/forge-acceptance/gitlab-ci.yml"
+run_check "$tree"
+expect_drift "a GitLab CI service on another postgres fails naming file, job and both versions" \
+  "forge-acceptance/gitlab-ci.yml" "acceptance" "postgres:14-bookworm" "postgres:15-bookworm"
+
 echo "Trivy drift in a workflow"
 tree=$(make_tree trivy-drift)
 sed -i '0,/version: v0.75.0/s//version: v0.74.0/' "$tree/.github/workflows/trivy.yml"
