@@ -96,6 +96,20 @@ class ForgeResolveTest < Minitest::Test
                  resolve(forge: "gitlab", owner: "group/sub")
   end
 
+  def test_a_plain_gitlab_owner_is_on_the_workspace_s_own_gitlab
+    workspace_md("URL: https://gitlab.example.test/acme")
+
+    assert_equal Target.new(kind: "gitlab", host: "gitlab.example.test", owner: "other/group"),
+                 resolve(forge: "gitlab", owner: "other/group")
+  end
+
+  def test_a_plain_gitlab_owner_is_on_the_origin_s_gitlab
+    origin("git@git.example.test:acme/ws.git")
+
+    assert_equal "git.example.test", resolve(forge: "gitlab", owner: "other").host
+    assert_equal "github.com", resolve(forge: "github", owner: "other").host
+  end
+
   def test_an_owner_url_names_the_forge
     assert_equal Target.new(kind: "gitlab", host: "git.example.test", owner: "team"),
                  resolve(owner: "https://git.example.test/team")

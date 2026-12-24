@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "fileutils"
-require_relative "ci_checks"
 require_relative "generators"
 
 module ThecoreWorkspace
@@ -45,10 +44,10 @@ module ThecoreWorkspace
       @name = new_name(args.first)
       @path = "#{self.class::FOLDER}/#{@name}"
       check_new!
-      already_added?
+      refuse_taken_folder!
       target = forge_target
       identity = Git.identity_env
-      adapter = Forge.adapter(target).tap(&:check!)
+      adapter = Forge.adapter(target).tap { |a| a.check!(public: @public == true) }
       generate_repo(target, identity)
       publish(adapter)
       register(identity)
@@ -81,7 +80,7 @@ module ThecoreWorkspace
       say "Generating #{@path} with thecore_generators #{Generators.version}, Rails #{Generators.rails_version}..."
       generate(@name, target)
       Git.run!(dir, "init", "-q", "-b", branch)
-      bundler_config
+      Bundler.local_path!(dir)
       Git.run!(dir, "add", "-A")
       Git.run!(dir, "commit", "-q", "-m", "chore: new #{self.class::KIND} #{@name} from thecore_generators " \
                                           "#{Generators.version}", env: identity)
@@ -92,7 +91,7 @@ module ThecoreWorkspace
 
     def publish(adapter)
       page = adapter.publish(dir, @name, branch: branch, public: @public == true,
-                                         checks: CiChecks.of(dir, adapter.target.kind))
+                                         checks: adapter.required_checks(dir))
       say "Pushed it to #{page}, set up per the working rules; its first pipeline is running there."
     rescue Error => e
       raise Error, "#{@path} is generated, but its repo on #{adapter.target} is not complete, so it is not in the " \

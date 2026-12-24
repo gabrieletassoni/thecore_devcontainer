@@ -35,7 +35,7 @@ module ThecoreWorkspace
     end
 
     # A host app in parent/name: `rails new` with the App template, installers included.
-    def app(parent, name, forge:, licence: nil)
+    def app(parent, name, forge:, licence:)
       env = { "THECORE_APP_TEMPLATE_NON_INTERACTIVE" => "1", "THECORE_APP_TEMPLATE_RUN_INSTALLERS" => "true",
               "THECORE_APP_TEMPLATE_FORGE" => forge, "THECORE_APP_TEMPLATE_LICENCE" => licence }
       generate(parent, "rails", "_#{rails_version}_", "new", name, "--database=postgresql", "--skip-git",
