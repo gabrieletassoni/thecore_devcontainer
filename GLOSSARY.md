@@ -21,7 +21,7 @@ This repository builds and publishes four Docker images that form the standard e
 
 Build order is always: **runtime → common → dev → deploy**. Both bases name the same Ruby patch and RubyGems/Bundler 4.0.20, so gems built on the full base load on the runtime base (ADR 0003).
 
-**Workspace guide**: the complete, AI-free entry point for working in a Workspace (spec #77): plain English Markdown in `workspace-guide/` (index, task folders `start/`, `daily-work/`, `creating/`, `releasing/`, `maintaining/`, the rule pages in `rules/`, one **by-hand page** per skill flow in `by-hand/`, the command **reference** generated from the command source), rendered into each Workspace's `docs/guide/`. The generated `CLAUDE.md` imports only its rule pages.
+**Workspace guide**: the complete, AI-free entry point for working in a Workspace (spec #77): plain English Markdown in `workspace-guide/` (index, task folders `start/`, `daily-work/`, `creating/`, `releasing/`, `maintaining/`, the rule pages in `rules/`, one **by-hand page** per skill flow in `by-hand/`, the command **reference** generated from the command source, the **annexes** in `annexes/` on preparing a machine: Docker in WSL, SSH keys, several GitHub accounts, the VS Code extension by hand), rendered into each Workspace's `docs/guide/`. The generated `CLAUDE.md` imports only its rule pages.
 
 **Guide consistency check**: `bin/check-workspace-guide`, blocking in CI: every command in the reference and `CLAUDE.md`'s command section, every rule page imported and nothing else from the guide, a by-hand page per skill flow, links and anchors that resolve, no link outside the public allowlist. A new command, rule or skill flow is done only when the guide and the check cover it.
 

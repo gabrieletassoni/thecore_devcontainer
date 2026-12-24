@@ -5,7 +5,7 @@
 # a missing one never stops the container from starting. Existing ones are
 # never touched. No `-e`, and always exit 0: a file it cannot create must never
 # stop VS Code from opening the folder.
-mkdir -p ~/.claude ~/.config/gh ~/.config/glab-cli ~/.docker 2> /dev/null
+mkdir -p ~/.claude ~/.config/gh ~/.config/git ~/.config/glab-cli ~/.docker 2> /dev/null
 [ -e ~/.ssh ] || mkdir -m 700 ~/.ssh 2> /dev/null
 [ -e ~/.claude.json ] || echo '{}' > ~/.claude.json 2> /dev/null
 [ -e ~/.docker/config.json ] || echo '{}' > ~/.docker/config.json 2> /dev/null

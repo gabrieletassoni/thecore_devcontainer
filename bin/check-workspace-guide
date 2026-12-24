@@ -37,20 +37,23 @@ require 'tmpdir'
 require 'uri'
 
 REPO = File.expand_path('..', __dir__)
-AREAS = %w[start daily-work creating releasing maintaining rules by-hand reference].freeze
+AREAS = %w[start daily-work creating releasing maintaining rules by-hand reference annexes].freeze
 FLOWS = %w[tdd implement implement-spec to-spec to-tickets code-review triage diagnosing-bugs wayfinder].freeze
 REFERENCE_PAGE = 'docs/guide/reference/README.md'
 COMMANDS_BEGIN = '<!-- BEGIN thecore-workspace commands'
 COMMANDS_END = '<!-- END thecore-workspace commands'
 # Public hosts the guide may link to: a domain (subdomains included) or host/path (that path and
-# below). github.com/mattpocock/skills is where the skill flows' own sources are published.
+# below). github.com/mattpocock/skills is where the skill flows' own sources are published. The last two
+# lines are the vendors' documentation and the extension's marketplaces, for the annexes.
 ALLOWED_HOSTS = %w[
   github.com/gabrieletassoni github.com/mattpocock/skills rubygems.org hub.docker.com
   rubyonrails.org ruby-lang.org docker.com code.visualstudio.com containers.dev git-scm.com
   conventionalcommits.org semver.org eur-lex.europa.eu digital-strategy.ec.europa.eu
+  docs.github.com cli.github.com docs.gitlab.com learn.microsoft.com man.openbsd.org
+  marketplace.visualstudio.com open-vsx.org
 ].freeze
-# Hosts a page may name, in a command or in prose, but not link to.
-NAMED_HOSTS = %w[github.com gitlab.com localhost].freeze
+# Hosts a page may name, in a command or in prose, but not link to (docker.io: also Debian's package).
+NAMED_HOSTS = %w[github.com gitlab.com docker.io localhost].freeze
 EXAMPLE_HOST = /(?:\A|\.)(?:example(?:\.(?:com|net|org))?|test|invalid|localhost)\z/
 # A host name without a scheme (also after user@): told from file and method names by its last label.
 BARE_HOST = %r{(?<![\w./$-])(?:[a-z0-9][a-z0-9-]*\.)+(?:com|net|org|io|it|eu|dev|cloud|local|lan|internal)(?![\w(-]|\.\w)}i
