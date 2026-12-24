@@ -33,7 +33,7 @@ A change in behaviour also changes what describes it, in the same branch: the RE
 
 ```bash
 bin/rails test                    # in an ATOM: bundle exec rake test
-bundle exec rubocop
+rubocop
 thecore-workspace test <gem>      # when the change is in an ATOM: its suite and the linked apps'
 ```
 

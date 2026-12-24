@@ -23,7 +23,7 @@ A Thecore Workspace (one folder holding host apps, ATOMs and companions, with on
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" -e GIT_AUTHOR_NAME="$(git config user.name)" -e GIT_AUTHOR_EMAIL="$(git config user.email)" gabrieletassoni/vscode-devcontainers-thecore:3 thecore-workspace new my-workspace
 ```
 
-It creates `my-workspace/` as a git repo on `release/3` with the generated devcontainer, `CLAUDE.md` and layout and a version stamp, and commits them. Then open it in VS Code and reopen it in its container: from there on run `thecore-workspace` inside the devcontainer (`thecore-workspace help` lists the commands).
+It creates `my-workspace/` as a git repo on `release/3` with the generated devcontainer, `CLAUDE.md` and layout and a version stamp, and commits them. Then open it in VS Code and reopen it in its container: from there on run `thecore-workspace` inside the devcontainer (`thecore-workspace help` lists the commands). The whole path, from what to install to daily work, is in the [Workspace guide](workspace-guide/start/README.md), which every Workspace also has in its `docs/guide/`.
 
 ## Building
 
