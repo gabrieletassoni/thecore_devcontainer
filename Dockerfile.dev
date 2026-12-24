@@ -33,7 +33,7 @@ RUN export DEBIAN_FRONTEND=noninteractive \
 # /usr/local/bundle is opened to every user (1777) in this same layer: a separate `chmod -R` would
 # copy every gem file into a second layer (~105 MB, #79). Any user, vscode or the host user a
 # Workspace renames it to, can then install gems.
-ARG THECORE_GENERATORS_VERSION=3.24.0
+ARG THECORE_GENERATORS_VERSION=3.24.1
 COPY version build*/thecore_generators-*.gem /tmp/thecore-gems/
 RUN gem update rake \
     && gem install rails -v '~> 8.1.4' -v '>= 8.1.4.1' \
