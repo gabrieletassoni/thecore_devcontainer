@@ -4,7 +4,7 @@
 
 ### Testing
 
-Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`, in `.github/workflows/ci-versions.yml`, `workspace-guide.sh`, in `.github/workflows/workspace-guide.yml`, and `forge-acceptance.sh`, nightly in `.github/workflows/forge-acceptance.yml`), so run them by hand before pushing. Only `heal-stale-containers.sh`, `debian-copyright-kept.sh`, `image-stale-gems.sh`, `images.sh`, `host-identity.sh` (its image part), `workspace.sh` (with the devcontainer CLI) and `workspace-tool.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server:
+Each file under `test/` is a standalone bash suite; CI doesn't run them (except `ci-versions-drift.sh`, in `.github/workflows/ci-versions.yml`, `workspace-guide.sh`, in `.github/workflows/workspace-guide.yml`, `maintainer-setup.sh`, in `.github/workflows/maintainer-setup.yml`, and `forge-acceptance.sh`, nightly in `.github/workflows/forge-acceptance.yml`), so run them by hand before pushing. Only `heal-stale-containers.sh`, `debian-copyright-kept.sh`, `image-stale-gems.sh`, `images.sh`, `host-identity.sh` (its image part), `workspace.sh` (with the devcontainer CLI) and `workspace-tool.sh` need a running docker daemon (`docker-build-context.sh` and `image-sbom.sh` use one for their last part when available, `DOCKER="sudo docker"`); `worker-jobs.sh` needs a PostgreSQL server:
 
 ```bash
 bash test/build-image.sh            # bin/build-image tagging, build-arg, push, hooks (docker mocked)
