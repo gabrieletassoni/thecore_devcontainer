@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# The maintainer's one-time GitHub and registry setup for publishing and testing without stored
+# tokens (spec #101, #102). Walks the maintainer through what only a signed-in person can do, does
+# the rest through the APIs, stores what it receives as Actions secrets and checks each step at
+# once. Standard library Ruby only; the logic is in maintainer-setup/setup.rb.
+# See docs/agents/build-and-release.md, "Maintainer setup".
+
+require_relative "../maintainer-setup/setup"
+
+exit MaintainerSetup::CLI.new(ARGV).call

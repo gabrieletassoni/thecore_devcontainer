@@ -28,6 +28,7 @@ This repository builds and publishes the four Docker images (`gabrieletassoni/th
 - `workspace-tool/` — `thecore-workspace`, the Workspace tool (Ruby, standard library only; `/usr/bin/thecore-workspace` in the dev image): one file per command in `lib/thecore_workspace/commands/`, whose `describe` is the single source of `help`, the generated `CLAUDE.md`'s command section and the guide's command reference
 - `workspace-guide/` — the Workspace guide's source, rendered into each Workspace's `docs/guide/`: an index, one folder per task area (`start/`, `daily-work/`, `creating/`, `releasing/`, `maintaining/`), `rules/` (the rule pages the generated `CLAUDE.md` imports), `by-hand/` (one page per skill flow), `reference/` (generated from the command source) and `annexes/` (preparing a machine: Docker in WSL, SSH keys, several GitHub accounts, the VS Code extension by hand; they follow the vendors' current docs); `bin/check-workspace-guide` keeps it consistent
 - `submodules/thecore_code_extension/` — VS Code extension (branch `release/3`)
+- `maintainer-setup/` — `bin/maintainer-setup`, the maintainer's one-time guided setup of spec #101: acceptance organisation and App, RubyGems trusted publishers, extension registrations (#102)
 - `test/` — standalone bash suites; `docs/adr/` — decisions; `docs/research/` — research notes behind them (`puma-sizing.md`; `workspace-alternative-gemfile.md`: how `thecore-workspace link` overlays local ATOMs without touching the real Gemfile, #86); `version` — the major version
 
 ## Read before working on…
@@ -35,7 +36,7 @@ This repository builds and publishes the four Docker images (`gabrieletassoni/th
 | Topic | File |
 | --- | --- |
 | The four images, full annotated file tree | `docs/agents/repository-structure.md` |
-| Versioning, building images, new major version, CI/CD, the nightly forge acceptance, build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
+| Versioning, building images, new major version, CI/CD, the nightly forge acceptance, the maintainer's one-time GitHub and registry setup (`bin/maintainer-setup`), build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
 | Production compose stack, runtime env vars, `SECRET_KEY_BASE`/`ADMIN_PASSWORD`, `docker-deploy.sh` | `docs/agents/production-and-deploy.md` |
 | Dev image shell setup, host identity (rename to the host user, host-side capture), the Workspace template and its renderer, the Workspace guide (organisation, adding a page, the consistency check), the Workspace's Postgres, database names and DB script, `thecore-workspace` (commands, version stamp, bootstrap, forge adapters, adding a command), healing containers left on a deleted network | `docs/agents/devcontainer.md` |
 | Running the test suites, what each covers | `docs/agents/testing.md` |
