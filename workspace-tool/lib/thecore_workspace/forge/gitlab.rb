@@ -36,17 +36,30 @@ module ThecoreWorkspace
         api("PUT", "projects/#{@id}", { "default_branch" => branch })
       end
 
+      # Seconds waited before each new try at replacing the default protection.
+      PROTECT_RETRY_DELAYS = [1, 2, 4].freeze
+
       # GitLab protects the first pushed branch with the instance's defaults:
-      # that protection is replaced by the working rules' one.
+      # that protection is replaced by the working rules' one. GitLab applies it
+      # asynchronously after the push, so it may land after the DELETE, and the
+      # POST then answers 409: delete it again and retry, a few times (#113).
       def protect_branch(branch, checks:, direct_push:)
         unless checks.empty?
           api("PUT", "projects/#{@id}", { "only_allow_merge_if_pipeline_succeeds" => true,
                                           "allow_merge_on_skipped_pipeline" => false })
         end
-        api("DELETE", "projects/#{@id}/protected_branches/#{escape(branch)}", allow_failure: true)
-        api("POST", "projects/#{@id}/protected_branches",
-            { "name" => branch, "push_access_level" => direct_push ? MAINTAINER : NO_ONE,
-              "merge_access_level" => MAINTAINER, "allow_force_push" => false })
+        body = { "name" => branch, "push_access_level" => direct_push ? MAINTAINER : NO_ONE,
+                 "merge_access_level" => MAINTAINER, "allow_force_push" => false }
+        delays = PROTECT_RETRY_DELAYS.dup
+        begin
+          api("DELETE", "projects/#{@id}/protected_branches/#{escape(branch)}", allow_failure: true)
+          api("POST", "projects/#{@id}/protected_branches", body)
+        rescue Error => e
+          raise unless e.message.include?("(HTTP 409)") && (delay = delays.shift)
+
+          sleep delay
+          retry
+        end
       end
 
       def protect_stable_tags
