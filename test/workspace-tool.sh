@@ -151,13 +151,13 @@ section=$(sed -n '/^<!-- BEGIN thecore-workspace commands/,/^<!-- END thecore-wo
 check "CLAUDE.md's command section is help --markdown" [ "$section" = "$md" ]
 check "no placeholder is left in CLAUDE.md" bash -c '! grep -qE "\{\{[A-Z_]+\}\}" "$0" && ! grep -q "once the tool provides them" "$0"' "$WS/CLAUDE.md"
 while IFS= read -r line; do
-  c=$(awk '{print $1}' <<< "$line"); intent=$(sed -E 's/^  [a-z-]+ +//' <<< "$line")
+  c=$(awk '{print $1}' <<< "$line"); intent=$(sed -E 's/^  [a-z-]+ +//; s/</\\</g' <<< "$line")
   check "CLAUDE.md documents $c with help's intent" bash -c 'grep -qF "thecore-workspace $1" <<< "$0" && grep -qF "$2" <<< "$0"' "$section" "$c" "$intent"
 done < <(tw help | grep -E '^  [a-z]')
 check "CLAUDE.md says which skill flows use the commands" grep -q '/implement' <<< "$section"
 for c in new add-app add-atom add-companion sync status update link unlink test db help; do
   check "help $c's skill flows line is in CLAUDE.md" \
-    bash -c 'f=$(sed -n "s/^Skill flows: //p" <<< "$1"); [ -n "$f" ] && grep -qF "$f" <<< "$0"' "$section" "$(tw help "$c")"
+    bash -c 'f=$(sed -n "s/^Skill flows: //p" <<< "$1" | sed "s/</\\\\</g"); [ -n "$f" ] && grep -qF "$f" <<< "$0"' "$section" "$(tw help "$c")"
 done
 
 # ── bootstrap: the documented one-liner ───────────────────────────────────────
