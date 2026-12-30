@@ -27,9 +27,8 @@ GREEN='{"polls":3,"conclusion":"success","jobs":[]}'
 # job <name> <conclusion> <failed step>
 job() { printf '{"id":9,"name":"%s","conclusion":"%s","steps":[{"name":"Set up job","conclusion":"success"},{"name":"%s","conclusion":"failure"}]}' "$1" "$2" "$3"; }
 red() { printf '{"polls":2,"conclusion":"failure","jobs":[{"id":1,"name":"Lint","conclusion":"success"},%s]}' "$1"; }
-UNPUBLISHED=$(red "$(job 'atom-ci / Publish + Tag' failure 'Publish the gem')")
-# The line's trusted path (thecore atom-ci/v3, #106): a throwaway ATOM has no trusted publisher, so
-# its publish job stops where it asks RubyGems for a credential.
+# A throwaway ATOM has no trusted publisher (thecore atom-ci/v3), so its publish job stops where it
+# asks RubyGems for a credential.
 UNREGISTERED=$(red "$(job 'atom-ci / Publish + Tag' failure 'Get a RubyGems credential')")
 
 # A fresh fake forge whose app's and ATOM's first runs are $1 and $2, holding repos that are not
@@ -54,26 +53,20 @@ repos() { ruby -rjson -e 'puts JSON.parse(File.read(ARGV[0]))["projects"].keys.s
 KEPT="other/ws-acceptance-r3a1 test-org/precious test-org/ws-acceptance-notes test-org/ws-acceptance-r2a1"
 
 echo "=== a green night ==="
-forge "$GREEN" "$UNPUBLISHED"
+forge "$GREEN" "$UNREGISTERED"
 rc=0; out=$(run) || rc=$?
 check "green when both first runs are (rc $rc: $out)" [ "$rc" -eq 0 ]
 check "it runs new, add-app --new and add-atom --new on the forge" [ "$(cat "$FAKE_FORGE_ROOT/commands")" = "\
 new ws-acceptance-r12a1 --forge github --owner test-org --public
 add-app --new $APP --forge github --owner test-org --public
 add-atom --new $ATOM --forge github --owner test-org --public" ]
-check "the gem push refused for want of a key is expected, and said" has "Publish + Tag stopped at 'Publish the gem', as expected" "$out"
+check "the credential refused for want of a trusted publisher is expected, and said" \
+  has "Publish + Tag stopped at 'Get a RubyGems credential', as expected: the gem has no trusted publisher" "$out"
 check "its repos and the old leftover are deleted, nothing else" [ "$(repos)" = "$KEPT" ]
 check "the summary says green" grep -qx Green. "$WORK/summary"
 gets() { ruby -rjson -e 'File.foreach(ARGV[0]) { |l| c = JSON.parse(l); puts c["endpoint"] if c["cli"] == "gh" && c["method"] == "GET" }' "$FAKE_FORGE_ROOT/calls.jsonl"; }
 check "it lists the organisation's repos" grep -q '^orgs/test-org/repos?' <<< "$(gets)"
 check "and asks nothing of a user, which an App token is not" bash -c '! grep -q "^user" <<< "$0"' "$(gets)"
-
-forge "$GREEN" "$UNREGISTERED"
-rc=0; out=$(run) || rc=$?
-check "green when the ATOM stops at the credential request (rc $rc: $out)" [ "$rc" -eq 0 ]
-check "the credential refused for want of a trusted publisher is expected, and said" \
-  has "Publish + Tag stopped at 'Get a RubyGems credential', as expected: the gem has no trusted publisher" "$out"
-check "the summary says green" grep -qx Green. "$WORK/summary"
 
 echo "=== red nights ==="
 forge "$(red "$(job 'test / Test suite' failure 'Host app tests and coverage')")" "$GREEN"
@@ -85,11 +78,11 @@ check "the repos are deleted" [ "$(repos)" = "$KEPT" ]
 
 forge "$GREEN" "$(red "$(job 'atom-ci / Publish + Tag' failure 'Check the SBOM')")"
 rc=0; run > /dev/null || rc=$?
-check "the publish job failing before the gem push is red (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "Check the SBOM" "$1"' "$rc" "$WORK/summary"
+check "the publish job failing before the credential request is red (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "Check the SBOM" "$1"' "$rc" "$WORK/summary"
 
-forge "$GREEN" "$(red "$(job 'atom-ci / Publish + Tag' failure 'Publish the gem'),$(job 'atom-ci / Lint' cancelled rubocop)")"
+forge "$GREEN" "$(red "$(job 'atom-ci / Publish + Tag' failure 'Publish the gem')")"
 rc=0; run > /dev/null || rc=$?
-check "another red job next to the refused push is red (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "atom-ci / Lint: cancelled" "$1"' "$rc" "$WORK/summary"
+check "the publish job failing at the gem push is red (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "Publish the gem" "$1"' "$rc" "$WORK/summary"
 
 forge "$GREEN" "$(red "$(job 'atom-ci / Publish + Tag' failure 'Get a RubyGems credential'),$(job 'atom-ci / Lint' cancelled rubocop)")"
 rc=0; run > /dev/null || rc=$?
