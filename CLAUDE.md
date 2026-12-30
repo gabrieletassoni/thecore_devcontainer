@@ -19,7 +19,7 @@ This repository builds and publishes the four Docker images (`gabrieletassoni/th
 
 ## Where things are
 
-- `bin/` — build orchestration (and `bin/release-gate-summary`, the red gate's summary): `bin/build` runs the four builds (runtime, common, dev, deploy); `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` owns tagging, `DOCKERUSER` and push
+- `bin/` — build orchestration (`bin/release-gate-summary`, the red gate's summary; `bin/image-release`, candidates and their promotion): `bin/build` runs the four builds (runtime, common, dev, deploy); `bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` owns tagging, `DOCKERUSER` and push
 - `Dockerfile.runtime` / `Dockerfile.common` / `Dockerfile.dev` / `Dockerfile.deploy` — the four images: the slim runtime base, the full base (build, CI, dev), the dev image on common, the deploy image on runtime
 - `docker/` — production compose files, entrypoints, `puma-workers.sh`, `installation-secrets.sh`, `memory-budget.sh` (copied into images at `/etc/thecore/docker/`)
 - `scripts/` — utility scripts copied into images at `/usr/bin/` (`docker-deploy.sh`, `gem-compile.sh`, …)
@@ -36,7 +36,7 @@ This repository builds and publishes the four Docker images (`gabrieletassoni/th
 | Topic | File |
 | --- | --- |
 | The four images, full annotated file tree | `docs/agents/repository-structure.md` |
-| Versioning, building images, new major version, CI/CD, the release gate, the nightly forge acceptance, the maintainer's one-time GitHub and registry setup (`bin/maintainer-setup`), build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
+| Versioning, building images, new major version, CI/CD, the release path (candidate, promotion), the release gate, the nightly forge acceptance, the maintainer's one-time GitHub and registry setup (`bin/maintainer-setup`), build pipeline, Ruby/Rails pins, submodules | `docs/agents/build-and-release.md` |
 | Production compose stack, runtime env vars, `SECRET_KEY_BASE`/`ADMIN_PASSWORD`, `docker-deploy.sh` | `docs/agents/production-and-deploy.md` |
 | Dev image shell setup, host identity (rename to the host user, host-side capture), the Workspace template and its renderer, the Workspace guide (organisation, adding a page, the consistency check), the Workspace's Postgres, database names and DB script, `thecore-workspace` (commands, version stamp, bootstrap, forge adapters, adding a command), healing containers left on a deleted network | `docs/agents/devcontainer.md` |
 | Running the test suites, what each covers | `docs/agents/testing.md` |
@@ -50,7 +50,7 @@ Keep `CLAUDE.md`, or the `docs/agents/` file it points to, accurate whenever the
 ### Shell Scripts
 
 - All scripts use `#!/bin/bash -e` (exit on first error); the test suites under `test/` use `#!/bin/bash` + `set -euo pipefail` instead, and run every command whose failure is an assertion's outcome behind `|| rc=$?`/`|| true`, so a failing case is counted and the suite goes on
-- Of the build scripts, only `bin/build-image` sources `bin/version.sh` and `bin/docker-push.sh`; a workflow that needs the version itself (`main.yml` for the release's name, `forge-acceptance.yml` for its local image) sources `bin/version.sh`, never `bin/docker-push.sh`
+- Of the build scripts, only `bin/build-image` sources `bin/version.sh` and `bin/docker-push.sh`; a workflow that needs the version itself (`main.yml` for the candidate's record, `forge-acceptance.yml` for its local image) sources `bin/version.sh`, never `bin/docker-push.sh`
 - Shellcheck annotations (`# shellcheck source=...`) are used for static analysis
 - Scripts are designed to be run from the repository root
 
@@ -60,7 +60,7 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 
 ### Rules that always apply
 
-- **Images are released only through the release gate** (#118): every run of `main.yml` calls `forge-acceptance.yml` on the same commit and the build job, the only one that pushes or releases, `needs` it; never add an input, flag or condition that skips it, nor a job that pushes without it (`test/release-gate.sh`), and never give the acceptance `main.yml`'s concurrency group (deadlock). A red night is fixed by pushing the fix: its own run releases it once green. The acceptance's script, `bin/forge-acceptance`, creates and deletes real repos: never run it by hand against a real forge, and never loosen the names it may delete (#93, `test/forge-acceptance.sh`, `docs/agents/build-and-release.md`, "Release gate" and "Nightly forge acceptance").
+- **Images are released only by a promotion** (#118, #119): `main.yml` calls `forge-acceptance.yml` on the same commit and the build job, the only one that pushes, `needs` it and pushes a candidate; GitLab's acceptance tests that digest and `promote.yml` moves the release tags to it. Never push a release tag any other way, by hand included; never add an input, flag or condition that skips it, nor a job that pushes without it (`test/release-gate.sh`), and never give the acceptance `main.yml`'s concurrency group (deadlock). A red night is fixed by pushing the fix: its own run goes on to the release once green. The acceptance's script, `bin/forge-acceptance`, creates and deletes real repos: never run it by hand against a real forge, and never loosen the names it may delete (#93, `test/forge-acceptance.sh`, `docs/agents/build-and-release.md`, "Release path", "Release gate" and "Nightly forge acceptance").
 - Ruby and Rails never float: the `FROM` of both bases (`Dockerfile.common`, `Dockerfile.runtime`, its slim variant) names the same full Ruby patch, equal to the host apps' `.ruby-version`, both pin RubyGems/Bundler 4.0.20, and `Dockerfile.dev` installs Rails `~> 8.1.4, >= 8.1.4.1`; bump both by hand together with the apps (ADR 0003, `test/version-pins.sh`). The Ruby patch and the `postgres` image (compose files, the Workspace template's `db` included, and `forge-acceptance/gitlab-ci.yml`) also equal the ATOM CI line's `ci/versions.yml` (thecore `atom-ci/v3`): `bin/check-ci-versions` fails CI on drift, so bump the line and this repo together.
 - `SECRET_KEY_BASE` never goes in an installation's `.env` file: it lives in the Docker host's `secrets.env` (ADR 0004).
 - A Labs deploy (`TARGETENV=dev`) keeps the Initial administrator's password in the GitLab group `installations/labs` and fails without `LABS_CREDENTIALS_TOKEN`; customer deploys never touch it (ADR 0010, `test/labs-admin-credentials.sh`).

@@ -26,13 +26,14 @@ thecore_devcontainer/
 │   ├── build-for-dev       # Delegates to build-image (dev image + published-gem hook)
 │   ├── build-for-deploy    # Delegates to build-image (thecore deploy image)
 │   ├── forge-acceptance    # Nightly forge acceptance: throwaway repos on a real forge, their first run green, deleted (#93, #94); the flow is in forge-acceptance/
+│   ├── image-release       # The release of the images: a build's record and candidate tags, its promotion to the release tags, clean-up, the search for an untested one (#119); the logic is in image-release/
 │   ├── release-gate-summary # The red release gate's run summary: the commit's images not pushed, each red job and its step (#118)
 │   ├── maintainer-setup    # The maintainer's one-time guided GitHub and registry setup of spec #101 (#102); the logic is in maintainer-setup/
 │   ├── thecore-generators-gem # Builds an unpublished thecore_generators gem from a checkout into build/, for local builds of Dockerfile.dev (#92)
 │   ├── hooks/
 │   │   └── published-gem.sh      # Pre-build hook: no locally built thecore_generators gem in a published image (#92)
 │   ├── version.sh          # Exports versioning variables (sourced by build-image, and by the workflows that need the version)
-│   └── docker-push.sh      # Pushes built images to Docker Hub (sourced only by build-image)
+│   └── docker-push.sh      # Pushes the candidate tag, never a release one (sourced only by build-image)
 ├── docker/                 # Production runtime configs
 │   ├── Dockerfile          # Default app Dockerfile (app-compile.sh fallback when the app has none): two stages, gems on thecore-common, app on thecore (#78); bundle clean drops old cached gems (#65)
 │   ├── dockerignore.default  # Build context exclusions docker-build.sh uses when the app has no .dockerignore (#27)
@@ -90,13 +91,15 @@ thecore_devcontainer/
 │   └── reference/README.md # the command reference, filled by the renderer with `thecore-workspace help --reference`
 ├── docs/adr/               # Architecture decision records (0001 nofile ulimits, 0002 customer .env, 0003 Ruby/Rails versions, 0004 SECRET_KEY_BASE on the host, 0005 heal containers left on a deleted network, 0006 docker socket gid from the host (superseded in Workspaces by the docker-outside-of-docker feature), 0007 cache runs Redis 7, superseded by 0008 worker runs Solid Queue, 0009 no cache: PostgreSQL is the only state service)
 ├── forge-acceptance/       # bin/forge-acceptance: the forge-neutral flow (acceptance.rb), what it needs of a forge (forge.rb), one class per forge (github.rb, gitlab.rb), and the pipeline a GitLab acceptance project includes (gitlab-ci.yml, #94)
+├── image-release/          # bin/image-release: Docker Hub's API (registry.rb), candidates, their records and the promotion (release.rb)
 ├── maintainer-setup/       # bin/maintainer-setup: the steps, GitHub's App manifest flow, RubyGems' trusted publisher API (setup.rb)
 ├── test/                   # Shell test suites (see `docs/agents/testing.md`)
-├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger; pushes only after the forge acceptance of the same commit (release gate, see `docs/agents/build-and-release.md`)
+├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger; pushes a candidate, only after the forge acceptance of the same commit (see `docs/agents/build-and-release.md`, "Release path")
+├── .github/workflows/promote.yml # Moves the release tags to a candidate GitLab's acceptance passed, by digest (#119)
 ├── .github/workflows/ci-versions.yml # bin/check-ci-versions: compose images, Ruby and Trivy equal to the ATOM CI line's ci/versions.yml (atom-ci/v3)
 ├── .github/workflows/workspace-guide.yml # bin/check-workspace-guide (blocking): the Workspace guide, help and the CLAUDE.md template in step (spec #77)
 ├── .github/workflows/forge-acceptance.yml # Acceptance on GitHub: nightly, manual, and called by main.yml as the release gate (see `docs/agents/build-and-release.md`, "Nightly forge acceptance")
-├── .github/workflows/trivy.yml # Trivy scan of the published images (see `docs/agents/security-scanning.md`)
+├── .github/workflows/trivy.yml # Trivy scan of the released images, after each promotion (see `docs/agents/security-scanning.md`)
 ├── .trivyignore.yaml       # CVEs the nightly Trivy fail gate accepts, each with an expiry
 ├── Dockerfile.runtime      # Runtime base definition (slim)
 ├── Dockerfile.common       # Full base definition

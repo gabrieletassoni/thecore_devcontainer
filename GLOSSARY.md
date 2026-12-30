@@ -21,6 +21,10 @@ This repository builds and publishes four Docker images that form the standard e
 
 Build order is always: **runtime → common → dev → deploy**. Both bases name the same Ruby patch and RubyGems/Bundler 4.0.20, so gems built on the full base load on the runtime base (ADR 0003).
 
+**Candidate**: a build of the four images that `main.yml` pushed under `:3-candidate` and `:3-candidate-<run id>-<attempt>` only, named by the digest of its dev image, kept 14 days.
+
+**Promotion**: moving the release tags (`:3`, `:latest`, `:3.YEAR.MONTH.DAY`) of the four images to a candidate that passed the forge acceptance on GitLab, at the same digests; the only way an image is released (`promote.yml`, #119).
+
 **Workspace guide**: the complete, AI-free entry point for working in a Workspace (spec #77): plain English Markdown in `workspace-guide/` (index, task folders `start/`, `daily-work/`, `creating/`, `releasing/`, `maintaining/`, the rule pages in `rules/`, one **by-hand page** per skill flow in `by-hand/`, the command **reference** generated from the command source, the **annexes** in `annexes/` on preparing a machine: Docker in WSL, SSH keys, several GitHub accounts, the VS Code extension by hand), rendered into each Workspace's `docs/guide/`. The generated `CLAUDE.md` imports only its rule pages.
 
 **Guide consistency check**: `bin/check-workspace-guide`, blocking in CI: every command in the reference and `CLAUDE.md`'s command section, every rule page imported and nothing else from the guide, a by-hand page per skill flow, links and anchors that resolve, no link outside the public allowlist. A new command, rule or skill flow is done only when the guide and the check cover it.
@@ -62,7 +66,7 @@ thecore_devcontainer/
 │   ├── build-for-dev          # Builds the dev image
 │   ├── build-for-deploy       # Builds deploy image
 │   ├── version.sh             # Exports $MAJOR, $DOCKERVERSION (sourced, not called)
-│   ├── docker-push.sh         # Pushes $DOCKERTAG with all tags (sourced, not called)
+│   ├── docker-push.sh         # Pushes $DOCKERTAG's candidate tag (sourced, not called)
 │   └── increment_version.sh
 ├── scripts/                   # Copied into images at /usr/bin/
 │   ├── app-compile.sh         # Builds application Docker image from within dev env
@@ -92,7 +96,7 @@ thecore_devcontainer/
 │   ├── Dockerfile             # Docker-in-Docker setup
 │   ├── devcontainer.json
 │   └── library-scripts/
-├── .github/workflows/main.yml # CI: push to release/3, weekly, or manual trigger
+├── .github/workflows/main.yml # CI: push to release/3, nightly, or manual trigger
 ├── Dockerfile.runtime
 ├── Dockerfile.common
 ├── Dockerfile.dev
@@ -133,7 +137,7 @@ Each image is tagged `:latest`, `:MAJOR`, and `:MAJOR.YEAR.MONTH.DAY`.
 
 ### Deep Module: `bin/build-image`
 
-`bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` is the single build-and-push module. All four entry points delegate to it. It owns: DOCKERUSER, tagging strategy (`:latest`, `:MAJOR`, `:DOCKERVERSION`), build-arg injection, and push mechanics. Override `DOCKERUSER` via env var for forks.
+`bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` is the single build module, and pushes a candidate. All four entry points delegate to it. It owns: DOCKERUSER, tagging strategy (`:latest`, `:MAJOR`, `:DOCKERVERSION`), build-arg injection, and push mechanics. Override `DOCKERUSER` via env var for forks.
 
 ### Conventions
 
@@ -262,15 +266,15 @@ Optional: `ADMIN_PASSWORD`, the first admin's password. If `ADMIN_PASSWORD` is u
 
 ## CI/CD (`.github/workflows/main.yml`)
 
-- **Triggers**: push to `release/3`, weekly (Sunday midnight UTC), manual `workflow_dispatch`
+- **Triggers**: push to `release/3`, nightly (02:00 UTC), manual `workflow_dispatch`
 - **Concurrency**: cancels in-progress runs for the same ref
 - **Secrets required**: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`
 - **Steps**:
   1. Docker Hub login
   2. Checkout with submodules
   3. Docker Buildx setup
-  4. `./bin/build` (builds + pushes all four images, runtime first)
-  5. GitHub Release creation using `$DOCKERVERSION` (skips if already exists)
+  4. `./bin/build` (builds all four images, runtime first, and pushes them as a candidate)
+  5. The candidate's record and `:3-candidate`; the release tags and the GitHub Release are `promote.yml`'s, after GitLab's acceptance
 
 ---
 
@@ -287,7 +291,7 @@ Optional: `ADMIN_PASSWORD`, the first admin's password. If `ADMIN_PASSWORD` is u
 1. Merge `release/N` into `main`
 2. `git checkout -b release/N+1`
 3. Update `version` file
-4. Run `./bin/build`
+4. Follow "Creating a New Major Version" in `docs/agents/build-and-release.md`
 
 ---
 

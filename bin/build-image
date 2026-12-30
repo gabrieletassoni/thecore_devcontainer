@@ -1,13 +1,14 @@
 #!/bin/bash -e
 # bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]
 #
-# Builds and pushes one Docker image with the standard three-tag strategy.
+# Builds one Docker image, tagged :latest, :MAJOR.YEAR.MONTH.DAY and :MAJOR on this machine only, and
+# pushes it when it is a candidate.
 #
 # IMAGE_NAME      Short name appended to DOCKERUSER (e.g. "thecore-common")
 # DOCKERFILE      Path to the Dockerfile, relative to the repo root
 # PRE_BUILD_HOOK  Optional path to a script run in a subshell before docker build
 #
-# CANDIDATE       Env var, set by main.yml to <run id>-<attempt>: also tags and pushes
+# CANDIDATE       Env var, set by main.yml to <run id>-<attempt>: also tags it, and pushes only
 #                 :MAJOR-candidate-<run id>-<attempt>, the build GitLab tests (#119).
 #
 # DOCKERUSER defaults to "gabrieletassoni"; override via env var for forks.
