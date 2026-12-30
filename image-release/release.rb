@@ -15,6 +15,35 @@ module ImageRelease
   DIGEST = /\Asha256:[0-9a-f]{64}\z/
   VERSION = /\A\d+\.\d{4}\.\d{1,2}\.\d{1,2}\z/
 
+  # The API of the repository on GitHub, through `gh`.
+  class GitHub
+    def initialize(repo)
+      @repo = repo
+    end
+
+    def json(path) = JSON.parse(raw(path))
+
+    # The same, nil when there is no such thing.
+    def find(path)
+      json(path)
+    rescue NotFound
+      nil
+    end
+
+    def raw(path) = run(path)
+
+    def write(method, path, body) = run(path, "--method", method, "--input", "-", stdin: JSON.generate(body))
+
+    private
+
+    def run(path, *options, stdin: "")
+      out, err, status = Open3.capture3("gh", "api", *options, "repos/#{@repo}/#{path}", stdin_data: stdin, binmode: true)
+      return out if status.success?
+
+      raise err.include?("HTTP 404") ? NotFound : Error, "GitHub, #{path}: #{err.strip}"
+    end
+  end
+
   # GitHub's side: the record main.yml leaves of each candidate, an artifact named after its digest.
   # Only a run of release/3's own main.yml can leave one that counts, and GitHub expires it.
   class Records
@@ -24,8 +53,8 @@ module ImageRelease
 
     def self.artifact(digest) = "candidate-#{digest.delete_prefix('sha256:')}"
 
-    def initialize(repo)
-      @repo = repo
+    def initialize(github)
+      @github = github
     end
 
     # The record of the build whose dev image has that digest; an Error says why there is none.
@@ -36,15 +65,15 @@ module ImageRelease
 
     # The same, nil when there is none.
     def current(digest)
-      artifacts = json("actions/artifacts?name=#{self.class.artifact(digest)}&per_page=100").fetch("artifacts").reject { |a| a["expired"] }
-      artifact, run = artifacts.map { |a| [a, json("actions/runs/#{a.dig('workflow_run', 'id')}")] }
+      artifacts = @github.json("actions/artifacts?name=#{self.class.artifact(digest)}&per_page=100").fetch("artifacts").reject { |a| a["expired"] }
+      artifact, run = artifacts.map { |a| [a, @github.json("actions/runs/#{a.dig('workflow_run', 'id')}")] }
                                .find { |_, r| release_build?(r) }
       artifact && check(read(artifact.fetch("id")), digest, run)
     end
 
     # Whether commit sha is an ancestor of the other one, and not it; nil when GitHub no longer has one of them.
     def older?(sha, other)
-      sha != other && json("compare/#{other}...#{sha}").fetch("status") == "behind"
+      sha != other && @github.json("compare/#{other}...#{sha}").fetch("status") == "behind"
     rescue NotFound
       nil
     end
@@ -66,21 +95,44 @@ module ImageRelease
 
     def read(id)
       Dir.mktmpdir do |dir|
-        File.binwrite("#{dir}/record.zip", gh("actions/artifacts/#{id}/zip"))
+        File.binwrite("#{dir}/record.zip", @github.raw("actions/artifacts/#{id}/zip"))
         out, status = Open3.capture2("unzip", "-p", "#{dir}/record.zip", "candidate.json")
         raise Error, "artifact #{id} holds no candidate.json" unless status.success?
 
         JSON.parse(out)
       end
     end
+  end
 
-    def json(path) = JSON.parse(gh(path))
+  # The GitHub Release of a promoted version, and its git tag: on the commit the images come from. A day
+  # with more than one promotion has one version, so both move to the last one's commit.
+  class GitHubRelease
+    def initialize(github, user)
+      @github = github
+      @user = user
+    end
 
-    def gh(path)
-      out, err, status = Open3.capture3("gh", "api", "repos/#{@repo}/#{path}", binmode: true)
-      return out if status.success?
+    def publish(version, sha)
+      release = @github.find("releases/tags/#{version}")
+      return create(version, sha) unless release
 
-      raise err.include?("HTTP 404") ? NotFound : Error, "GitHub, #{path}: #{err.strip}"
+      if @github.json("git/ref/tags/#{version}").dig("object", "sha") != sha
+        @github.write("PATCH", "git/refs/tags/#{version}", { sha: sha, force: true })
+        puts "tag #{version} -> #{sha}"
+      end
+      return if release["target_commitish"] == sha
+
+      @github.write("PATCH", "releases/#{release.fetch('id')}", { target_commitish: sha })
+      puts "Release #{version} -> #{sha}"
+    end
+
+    private
+
+    def create(version, sha)
+      images = IMAGES.map { |image| "- `#{@user}/#{image}:#{version}`" }
+      @github.write("POST", "releases", { tag_name: version, target_commitish: sha, name: "Release #{version}", make_latest: "true",
+                                          body: ["Docker images published to Docker Hub:", *images].join("\n") })
+      puts "Release #{version} created on #{sha}"
     end
   end
 
@@ -221,12 +273,14 @@ module ImageRelease
     def initialize(argv, env: ENV)
       @argv = argv
       @env = env
-      @registry = Registry.new(env.fetch("DOCKERUSER", "gabrieletassoni"), env: env)
+      @user = env.fetch("DOCKERUSER", "gabrieletassoni")
+      @registry = Registry.new(@user, env: env)
     end
 
     def call
       case (command = @argv.shift)
-      when "promote" then promote(**options(:digest, output: nil))
+      when "promote" then promote(**options(:digest, :starter, :without_gitlab, output: nil))
+      when "github-release" then GitHubRelease.new(github, @user).publish(*options(:version, :sha).values_at(:version, :sha))
       when "record" then record(**options(:build, :sha, :version, :file, output: nil))
       when "announce" then candidates.announce(JSON.parse(File.read(options(:file)[:file])))
       when "cleanup" then candidates.cleanup(number(options(:days)[:days]))
@@ -239,23 +293,37 @@ module ImageRelease
 
     private
 
-    # --name VALUE for each required name and each default's key.
+    # --name VALUE for each required name and each default's key, a _ in it written as -.
     def options(*required, **defaults)
       found = defaults.dup
-      OptionParser.new { |o| [*required, *defaults.keys].each { |n| o.on("--#{n} VALUE") { |v| found[n] = v } } }.parse!(@argv)
+      OptionParser.new { |o| [*required, *defaults.keys].each { |n| o.on("#{flag(n)} VALUE") { |v| found[n] = v } } }.parse!(@argv)
       missing = required.reject { |n| found[n] }
-      raise UsageError, "missing --#{missing.join(', --')}" if missing.any?
+      raise UsageError, "missing #{missing.map { |n| flag(n) }.join(', ')}" if missing.any?
       raise UsageError, "unexpected #{@argv.join(' ')}" if @argv.any?
 
       found
     end
 
-    def promote(digest:, output:)
+    def flag(name) = "--#{name.to_s.tr('_', '-')}"
+
+    def promote(digest:, starter:, without_gitlab:, output:)
       raise UsageError, "--digest takes sha256:<64 hex digits>" unless digest.match?(DIGEST)
 
-      record = Promotion.new(@registry, Records.new(@env.fetch("GITHUB_REPOSITORY"))).call(digest)
+      check_starter(starter, without_gitlab == "true")
+      record = Promotion.new(@registry, Records.new(github)).call(digest)
       File.write(output, "version=#{record['version']}\nsha=#{record['sha']}\n", mode: "a") if output
     end
+
+    # The automation starts a promotion once GitLab's acceptance passed; a person's word is all there is.
+    def check_starter(starter, without_gitlab)
+      if without_gitlab then puts "promoted without GitLab's result, as asked by who started it"
+      elsif starter != "Bot"
+        raise Error, "started by hand: nothing says that GitLab's acceptance passed on this digest. Retry the acceptance's " \
+                     "`promote-candidate` job there, or, to release without GitLab's result, start it again with without_gitlab"
+      end
+    end
+
+    def github = GitHub.new(@env.fetch("GITHUB_REPOSITORY"))
 
     def number(value) = Integer(value, 10, exception: false) || raise(UsageError, "#{value} is not a whole number")
 

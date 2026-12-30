@@ -61,7 +61,7 @@ record_of() {
   local i; for i in $IMAGES; do jq -n --arg i "$i" --arg d "$(at "$i" "3-candidate-$1")" '{($i): $d}'; done \
     | jq -s --arg v "${VERSION:-3.2026.12.30}" '{version: $v, sha: "abc1", images: add}'
 }
-promote() { bin/image-release promote --digest "$1" --output "$WORK/output" 2>&1; }
+promote() { bin/image-release promote --digest "$1" --starter "${STARTER-Bot}" --without-gitlab "${WITHOUT_GITLAB:-false}" --output "$WORK/output" 2>&1; }
 
 echo "=== promote ==="
 hub
@@ -79,6 +79,10 @@ check "the version and the commit go to the workflow, for the GitHub Release" [ 
 check "every version tag moves before the first floating one, :3 last" \
   [ "$(cut -d: -f2 "$HUB/writes" | cut -d' ' -f1 | uniq | xargs)" = "3.2026.12.30 latest 3" ]
 
+rc=0; out=$(STARTER=User WITHOUT_GITLAB=true promote "$(at $DEV 3-candidate)") || rc=$?
+check "a person may promote without GitLab's result by saying so, and the log says it (rc $rc: $out)" \
+  bash -c '[ "$0" = 0 ] && [[ "$1" == *"without GitLab"* ]]' "$rc" "$out"
+
 writes() { wc -l < "$HUB/writes"; }
 before=$(writes); rc=0; out=$(promote "$(at $DEV 3-candidate)") || rc=$?
 check "promoting it again changes nothing and is green (rc $rc)" [ "$rc $(writes)" = "0 $before" ]
@@ -95,6 +99,8 @@ build old 2026-12-29T02:00:00Z 3 latest 3.2026.12.29
 build 100-1 2026-12-30T02:00:00Z 3-candidate-100-1 3-candidate
 candidate=$(at $DEV 3-candidate)
 github 100-1
+STARTER=User refused "a good candidate, when a person starts it without saying that GitLab's result is skipped" "$candidate" "GitLab"
+STARTER='' refused "the same when nobody knows who starts it" "$candidate" "GitLab"
 refused "a digest that is no candidate's: the released :3 itself" "$(at $DEV 3)" "is not a current candidate"
 refused "another image's digest of the same build" "$(at thecore 3-candidate)" "is not a current candidate"
 github 100-1 '{}' '{"expired": true}'
@@ -251,6 +257,25 @@ check "when GitLab cannot be asked it is red, not tested again (rc $rc: $out)" [
 rm "$HUB/tags/$DEV/3-candidate"
 rc=0; out=$(untested) || rc=$?
 check "with no candidate at all there is none (rc $rc: $out)" [ "$rc $(cat "$WORK/dotenv")" = "0 CANDIDATE_DIGEST=" ]
+
+echo "=== github-release: the GitHub Release of a promoted version ==="
+echo '{}' > "$FAKE_GITHUB"
+github_release() { bin/image-release github-release --version "$1" --sha "$2" 2>&1; }
+# published VERSION: the commits its git tag and its Release name, and whether it is the latest one.
+published() { jq -r --arg v "$1" '[.tags[$v], .releases[$v].target_commitish, .releases[$v].make_latest] | join(" ")' "$FAKE_GITHUB"; }
+rc=0; out=$(github_release 3.2026.12.30 abc1) || rc=$?
+check "the first promotion of a day creates it on the build's commit (rc $rc: $out)" [ "$rc $(published 3.2026.12.30)" = "0 abc1 abc1 true" ]
+check "its notes name the four images at that version" \
+  [ "$(jq -r '.releases["3.2026.12.30"].body' "$FAKE_GITHUB" | grep -o 'ci/[^`]*' | xargs)" = "$(for i in $IMAGES; do echo "ci/$i:3.2026.12.30"; done | xargs)" ]
+before=$(cat "$FAKE_GITHUB"); rc=0; out=$(github_release 3.2026.12.30 abc1) || rc=$?
+check "the same build again changes nothing (rc $rc: $out)" [ "$rc $(cat "$FAKE_GITHUB")" = "0 $before" ]
+rc=0; out=$(github_release 3.2026.12.30 def2) || rc=$?
+check "a second promotion of the day moves it and its tag to the new commit (rc $rc: $out)" [ "$rc $(published 3.2026.12.30)" = "0 def2 def2 true" ]
+jq '.releases["3.2026.12.30"].target_commitish = "abc1"' "$FAKE_GITHUB" > "$WORK/half" && mv "$WORK/half" "$FAKE_GITHUB"
+rc=0; out=$(github_release 3.2026.12.30 def2) || rc=$?
+check "one cut short after the tag is completed (rc $rc: $out)" [ "$rc $(published 3.2026.12.30)" = "0 def2 def2 true" ]
+before=$(cat "$FAKE_GITHUB"); rc=0; out=$(FAKE_GH_FAIL=1 github_release 3.2026.12.31 abc1) || rc=$?
+check "when GitHub cannot be asked it is red (rc $rc: $out)" [ "$rc $(cat "$FAKE_GITHUB")" = "1 $before" ]
 
 echo ""; echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

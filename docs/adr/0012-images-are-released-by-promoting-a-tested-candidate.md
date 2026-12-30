@@ -26,8 +26,8 @@
 ## Consequences
 
 - A release takes two acceptances, one after the other, and up to one polling interval.
-- `promote.yml` cannot tell that GitLab's acceptance passed: the order holds in that forge's pipeline, where the promotion is a stage after the acceptance. Whoever may start a workflow here, or a pipeline of the automation that holds the App, could promote a `release/3` candidate that is red or not yet tested there. It always passed the GitHub acceptance.
-- For the same reason the maintainer can release while GitLab is down, by starting `promote.yml` by hand: a deliberate recovery route (`docs/agents/build-and-release.md`, "Release path").
+- `promote.yml` cannot tell that GitLab's acceptance passed: the order holds in that forge's pipeline, where the promotion is a stage after the acceptance. Whoever may start a pipeline of the automation that holds the App could promote a `release/3` candidate that is red or not yet tested there. It always passed the GitHub acceptance.
+- For the same reason the maintainer can release while GitLab is down, by starting `promote.yml` by hand with `without_gitlab`: a deliberate recovery route. A start by a person without it is refused (#131), so the acceptance is never skipped by mistake (`docs/agents/build-and-release.md`, "Release path").
 - Going back to an older build is not possible. Fix forward.
 - Never re-run the run of an older commit to release something: its candidate is refused once a later commit is released.
 - Covered by `test/image-release.sh`, `test/release-gate.sh` and `test/forge-acceptance.sh`.

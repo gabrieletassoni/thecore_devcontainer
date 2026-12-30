@@ -3,14 +3,45 @@
 
 # A stand-in for `gh api` in test/image-release.sh: the workflow runs and artifacts of
 # $FAKE_GITHUB (JSON: "artifacts", "runs", "files" by artifact id, the record each zip holds, and
-# "compare", the status by BASE...HEAD, "error" for a 502; two commits it does not list are a 404).
+# "compare", the status by BASE...HEAD, "error" for a 502; two commits it does not list are a 404), and
+# its tags ("tags", the commit by name) and Releases ("releases", by tag), which it may also write:
+# as on GitHub, a new Release creates a missing tag on its target and leaves an existing one alone.
+# FAKE_GH_FAIL=1: every request is a 502.
 require "json"
 require "open3"
 require "tmpdir"
 require "uri"
 
 state = JSON.parse(File.read(ENV.fetch("FAKE_GITHUB")))
-abort "gh: only api GET (#{ARGV.inspect})" unless ARGV.size == 2 && ARGV[0] == "api"
+abort "gh: Server Error (HTTP 502)" if ENV["FAKE_GH_FAIL"]
+
+def write(state, method, path)
+  body = JSON.parse($stdin.read)
+  tags = (state["tags"] ||= {})
+  releases = (state["releases"] ||= {})
+  case [method, path]
+  in ["POST", "/repos/o/images/releases"]
+    tag = body.fetch("tag_name")
+    abort "gh: Validation Failed (HTTP 422)" if releases.key?(tag)
+    tags[tag] ||= body.fetch("target_commitish")
+    releases[tag] = { "id" => releases.size + 1 }.merge(body)
+  in ["PATCH", %r{\A/repos/o/images/releases/(\d+)\z}]
+    release = releases.values.find { |r| r["id"] == $1.to_i } or abort "gh: Not Found (HTTP 404)"
+    release.merge!(body)
+  in ["PATCH", %r{\A/repos/o/images/git/refs/tags/(.+)\z}]
+    abort "gh: Reference does not exist (HTTP 422)" unless tags.key?($1)
+    abort "gh: Update is not a fast forward (HTTP 422)" unless body["force"]
+    tags[$1] = body.fetch("sha")
+  end
+  File.write(ENV.fetch("FAKE_GITHUB"), JSON.generate(state))
+  puts "{}"
+end
+
+if ARGV in ["api", "--method", method, "--input", "-", path]
+  write(state, method, "/#{path}")
+  exit
+end
+abort "gh: only api (#{ARGV.inspect})" unless ARGV.size == 2 && ARGV[0] == "api"
 uri = URI("https://api.github.com/#{ARGV[1]}")
 case uri.path
 when "/repos/o/images/actions/artifacts"
@@ -31,6 +62,12 @@ when %r{\A/repos/o/images/compare/(.+)\z}
   when "error" then abort "gh: Server Error (HTTP 502)"
   else puts JSON.generate(status: status)
   end
+when %r{\A/repos/o/images/releases/tags/(.+)\z}
+  release = state.dig("releases", $1) or abort "gh: Not Found (HTTP 404)"
+  puts JSON.generate(release)
+when %r{\A/repos/o/images/git/ref/tags/(.+)\z}
+  sha = state.dig("tags", $1) or abort "gh: Not Found (HTTP 404)"
+  puts JSON.generate(ref: "refs/tags/#{$1}", object: { type: "commit", sha: sha })
 else
   warn "gh: Not Found (HTTP 404)"
   exit 1
