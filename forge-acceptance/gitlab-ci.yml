@@ -179,7 +179,7 @@ forge-acceptance-report:
   script:
     - |
       if [ -n "$ACCEPTANCE_DIGEST" ]; then
-        echo "- Candidate $ACCEPTANCE_DIGEST: the release tags did not move to it." >> acceptance-summary
+        echo "- Candidate $ACCEPTANCE_DIGEST: the release tags did not move to it. If its acceptance is green, its promotion was refused or failed." >> acceptance-summary
       fi
       export PATH="$PWD/.acceptance-glab/bin:$PATH"
       .acceptance/bin/forge-acceptance report --forge gitlab --repo "$CI_PROJECT_PATH" --run-url "$CI_PIPELINE_URL" \
