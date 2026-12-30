@@ -14,11 +14,51 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
+# The release gate (#118): the GitHub forge acceptance runs on this same commit first, and the images
+# are pushed only if it is green. No input and no condition skips it: a fix for a red night goes out as
+# soon as the fix itself passes. See docs/agents/build-and-release.md, "Release gate".
 jobs:
-  build-and-push-to-docker-hub:
+  acceptance:
+    name: Forge acceptance
+    uses: ./.github/workflows/forge-acceptance.yml
+    # The most its jobs ask for: a called job may not ask for more than this. Its red issue is the
+    # nightly's only, so a gated run never writes one.
+    permissions:
+      contents: read
+      issues: write
+    secrets:
+      ACCEPTANCE_APP_ID: ${{ secrets.ACCEPTANCE_APP_ID }}
+      ACCEPTANCE_APP_PRIVATE_KEY: ${{ secrets.ACCEPTANCE_APP_PRIVATE_KEY }}
+
+  # Says, in this run's summary, which step of the acceptance kept the images back.
+  not-pushed:
+    name: Not pushed
+    needs: acceptance
+    if: always() && contains(fromJSON('["failure", "cancelled"]'), needs.acceptance.result)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Name the failed step
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.acceptance.result }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            | jq -c '.jobs[]' | bin/release-gate-summary --result "$RESULT" --sha "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  build-and-push-to-docker-hub:
+    needs: acceptance
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 60
     steps:
       - name: Login to Docker Hub

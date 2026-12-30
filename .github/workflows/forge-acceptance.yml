@@ -1,18 +1,30 @@
 name: "Nightly forge acceptance"
 
-# Every night thecore-workspace, in the dev image built from this commit, creates a Workspace, an app
-# and an ATOM in throwaway repos (ws-acceptance-*, ws_acceptance_*) of the organisation
-# thecore-acceptance; their first workflow run must be green; the repos are deleted, also on failure
-# (spec #76, #93, #101). A red night opens or comments on one needs-triage issue, and this repository is
-# not released while the latest run is red. Never on push or pull request: it creates real repos, with
-# one-hour tokens of the GitHub App thecore-acceptance-nightly, installed on that organisation only and
-# minted here from ACCEPTANCE_APP_ID and ACCEPTANCE_APP_PRIVATE_KEY. Without them a night is red, since
-# it proved nothing. See docs/agents/build-and-release.md, "Nightly forge acceptance".
+# thecore-workspace, in the dev image built from this commit, creates a Workspace, an app and an ATOM
+# in throwaway repos (ws-acceptance-*, ws_acceptance_*) of the organisation thecore-acceptance; their
+# first workflow run must be green; the repos are deleted, also on failure (spec #76, #93, #101). It
+# runs every night, by hand, and called by main.yml on the commit it releases: the images are pushed
+# only after it is green there (the release gate, #118). A red night opens or comments on one
+# needs-triage issue; a red gate leaves the images unpushed and names the step in its run. Never on
+# pull request: it creates real repos, with one-hour tokens of the GitHub App
+# thecore-acceptance-nightly, installed on that organisation only and minted here from
+# ACCEPTANCE_APP_ID and ACCEPTANCE_APP_PRIVATE_KEY. Without them a run is red, since it proved
+# nothing. See docs/agents/build-and-release.md, "Nightly forge acceptance" and "Release gate".
 on:
   schedule:
     - cron: "30 4 * * *"
   workflow_dispatch:
+  # main.yml's release gate. No input: nothing may change what it proves. Not required: missing ones
+  # are named by the run (step `Check the token`), like the nightly's.
+  workflow_call:
+    secrets:
+      ACCEPTANCE_APP_ID:
+        required: false
+      ACCEPTANCE_APP_PRIVATE_KEY:
+        required: false
 
+# One run at a time in the organisation, the gate's included (it waits for a nightly in progress and
+# the other way round); never the caller's group, which would deadlock the called run.
 concurrency:
   group: forge-acceptance
   cancel-in-progress: false
@@ -37,6 +49,9 @@ jobs:
 
       - name: Test the acceptance script
         run: bash test/forge-acceptance.sh
+
+      - name: Test the release gate
+        run: bash test/release-gate.sh
 
       # From this commit, thecore-common included, never pushed.
       - name: Build the dev image
@@ -114,9 +129,13 @@ jobs:
           { echo "summary<<$end"; head -c 20000 "$file"; echo; echo "$end"; } >> "$GITHUB_OUTPUT"
 
   # Its own job, so it also reports an acceptance job that timed out, and the only one that writes here.
+  # The nightly's and the manual runs' only: called by the gate, github.workflow_ref is main.yml's, and
+  # the gate's run names the red step itself.
   report:
     needs: acceptance
-    if: always() && contains(fromJSON('["failure", "cancelled"]'), needs.acceptance.result)
+    if: >-
+      always() && contains(fromJSON('["failure", "cancelled"]'), needs.acceptance.result)
+      && contains(github.workflow_ref, '/.github/workflows/forge-acceptance.yml@')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
