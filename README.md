@@ -28,10 +28,7 @@ It creates `my-workspace/` as a git repo on `release/3` with the generated devco
 ## Building
 
 ```bash
-# Prerequisite
-docker login
-
-# Build and push all four images
+# Build all four images (on this machine: CI pushes, see CI/CD below)
 ./bin/build
 
 # Build individual images
@@ -40,7 +37,7 @@ docker login
 ./bin/build-for-dev      # dev image
 ./bin/build-for-deploy   # deploy image
 
-# Override Docker Hub username (default: gabrieletassoni)
+# Another Docker Hub username in the tags (default: gabrieletassoni)
 DOCKERUSER=myorg ./bin/build
 ```
 
@@ -48,7 +45,7 @@ All four entry points delegate to `bin/build-image`, which owns tagging, version
 
 ## Versioning
 
-Format: `MAJOR.YEAR.MONTH.DAY` (e.g. `3.2026.6.9`). The `MAJOR` component is read from the `version` file. Each image is tagged `:latest`, `:MAJOR`, and `:MAJOR.YEAR.MONTH.DAY`.
+Format: `MAJOR.YEAR.MONTH.DAY` (e.g. `3.2026.6.9`). The `MAJOR` component is read from the `version` file. Each released image is tagged `:latest`, `:MAJOR`, and `:MAJOR.YEAR.MONTH.DAY`.
 
 ## Production Environment Variables
 
@@ -82,8 +79,8 @@ No docker daemon needed. CI doesn't run them: run them before pushing.
 1. Merge the current release branch into `main` (expect merge conflicts)
 2. `git checkout -b release/4`
 3. Update the `version` file: change `3` to `4`
-4. Run `./bin/build`
+4. Follow "Creating a New Major Version" in `docs/agents/build-and-release.md`
 
 ## CI/CD
 
-GitHub Actions (`.github/workflows/main.yml`) triggers on push to `release/3`, nightly (02:00 UTC), or manually. Requires `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets.
+GitHub Actions (`.github/workflows/main.yml`) triggers on push to `release/3`, nightly (02:00 UTC), or manually, and pushes the images as a candidate. Once the acceptance on GitLab has passed on it, `.github/workflows/promote.yml` moves the release tags to the same digests. See `docs/agents/build-and-release.md`, "Release path".

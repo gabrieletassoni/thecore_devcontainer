@@ -17,8 +17,9 @@ permissions:
   contents: read
 
 # The release gate (#118): the GitHub forge acceptance runs on this same commit first, and the images
-# are pushed only if it is green. No input and no condition skips it: a fix for a red night goes out as
-# soon as the fix itself passes. See docs/agents/build-and-release.md, "Release gate".
+# are pushed only if it is green, as a candidate: no release tag moves here, promote.yml does it once
+# GitLab's acceptance passed on them (#119). No input and no condition skips either: a fix for a red
+# night goes out as soon as the fix itself passes. See docs/agents/build-and-release.md, "Release path".
 jobs:
   acceptance:
     name: Forge acceptance
@@ -72,8 +73,6 @@ jobs:
   build-and-push-to-docker-hub:
     needs: acceptance
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     timeout-minutes: 60
     env:
       CANDIDATE: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -92,7 +91,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build and push to Docker Hub
+      - name: Build and push the candidate
         run: ./bin/build
 
       # The candidate GitLab's forge acceptance tests (#119), and the record promote.yml finds it by.
@@ -119,25 +118,6 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: bin/image-release announce --file candidate.json
-
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          source bin/version.sh
-          if gh release view "${DOCKERVERSION}" > /dev/null 2>&1; then
-            echo "Release ${DOCKERVERSION} already exists, skipping."
-          else
-            gh release create "${DOCKERVERSION}" \
-              --title "Release ${DOCKERVERSION}" \
-              --latest \
-              --notes "Docker images published to Docker Hub:
-          - \`gabrieletassoni/thecore-runtime:${DOCKERVERSION}\`
-          - \`gabrieletassoni/thecore-common:${DOCKERVERSION}\`
-          - \`gabrieletassoni/vscode-devcontainers-thecore:${DOCKERVERSION}\`
-          - \`gabrieletassoni/thecore:${DOCKERVERSION}\`" \
-              --target "${{ github.sha }}"
-          fi
 
       - name: Delete the candidate tags older than 14 days
         env:

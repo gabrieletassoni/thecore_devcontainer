@@ -320,7 +320,7 @@ check "the next red night comments on it (rc $rc)" has "POST projects/dev%2Fsand
 
 rm -f "$WORK/project/acceptance-summary"
 rc=0; out=$(ACCEPTANCE_DIGEST=sha256:12ab ci forge-acceptance-report script) || rc=$?
-check "a red candidate is reported there too, by digest (rc $rc)" has "Candidate sha256:12ab: the release tags did not move to it." "$(calls | tail -1)"
+check "a red candidate is reported there too, by digest (rc $rc)" has "Candidate sha256:12ab: the release tags did not move to it. If its acceptance is green, its promotion was refused or failed." "$(calls | tail -1)"
 
 echo "=== usage ==="
 for args in "" "run --forge github --owner o" "run --forge nope --owner o --id r1a1" "report --forge github --repo o/r" "nope --forge github"; do

@@ -73,20 +73,18 @@ DOCKERUSER=myorg bash bin/build-image thecore-common Dockerfile.common 2>/dev/nu
 build_call=$(grep "^build " "$DOCKER_LOG" | head -1)
 assert_contains "$build_call" "-t myorg/thecore-common:latest" "DOCKERUSER env var respected"
 
-echo ""; echo "-- push calls --"
+echo ""; echo "-- push calls (#119) --"
 
 rm -f "$DOCKER_LOG"
-bash bin/build-image thecore-common Dockerfile.common 2>/dev/null
-push_calls=$(grep "^push " "$DOCKER_LOG" || echo "")
-assert_contains "$push_calls" "gabrieletassoni/thecore-common:latest"  "pushes :latest"
-assert_contains "$push_calls" "gabrieletassoni/thecore-common:3"       "pushes :MAJOR"
-
-echo ""; echo "-- candidate (#119) --"
+bash bin/build-image thecore-common Dockerfile.common > /dev/null 2>&1
+if grep -q "^push " "$DOCKER_LOG"; then fail "a build that is no candidate pushes nothing"; else ok "a build that is no candidate pushes nothing"; fi
 
 rm -f "$DOCKER_LOG"
-CANDIDATE=100-1 bash bin/build-image thecore-common Dockerfile.common 2>/dev/null
+CANDIDATE=100-1 bash bin/build-image thecore-common Dockerfile.common > /dev/null 2>&1
 assert_contains "$(grep "^build " "$DOCKER_LOG")" "-t gabrieletassoni/thecore-common:3-candidate-100-1" "CANDIDATE adds the build's candidate tag"
-assert_contains "$(grep "^push " "$DOCKER_LOG")" "push gabrieletassoni/thecore-common:3-candidate-100-1" "and pushes it"
+assert_contains "$(grep "^build " "$DOCKER_LOG")" "-t gabrieletassoni/thecore-common:3 " "the local :MAJOR tag stays: dev and deploy build on it"
+if [[ "$(grep "^push " "$DOCKER_LOG")" == "push gabrieletassoni/thecore-common:3-candidate-100-1" ]]; then ok "only the candidate tag is pushed, never a release tag"
+else fail "only the candidate tag is pushed, never a release tag: $(grep "^push " "$DOCKER_LOG" | xargs)"; fi
 
 echo ""; echo "-- pre-build hook --"
 
