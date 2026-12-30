@@ -18,6 +18,7 @@ module ThecoreWorkspace
 
       FOLDER = "atoms"
       KIND = "ATOM"
+      PENDING_TRUSTED_PUBLISHERS = "https://rubygems.org/profile/oidc/pending_trusted_publishers"
       RAILS = true
 
       describe name: "add-atom", group: :create, order: 30,
@@ -49,8 +50,12 @@ module ThecoreWorkspace
                         "--versions-from <app>, needed when there are several; no app is changed. The ATOM CI " \
                         "line publishes its gem: to rubygems.org with --public (repo and gem both public), " \
                         "else to the private gem server of WORKSPACE.md's Gem servers section, a line of its " \
-                        "own there, `URL: https://<gem server>`. Publishing needs that server's API key in the " \
-                        "repo's CI secrets (the ATOM CI line's README names it). The gem's author is the git identity."
+                        "own there, `URL: https://<gem server>`. On GitHub a rubygems.org gem needs no API key: " \
+                        "the line publishes it through RubyGems trusted publishing, once you register the pending " \
+                        "trusted publisher the command prints (and add rubygems-owner to its CI file for the first " \
+                        "release). " \
+                        "Any other publication needs the gem server's API key in the repo's CI secrets (the ATOM CI " \
+                        "line's README names it). The gem's author is the git identity."
 
       def options(opts)
         super
@@ -88,6 +93,7 @@ module ThecoreWorkspace
       end
 
       def generate(name, target)
+        @target = target
         identity = Git.identity_env
         summary = @summary || "Thecore ATOM #{name}"
         description = @description || "#{summary}, a Rails engine for Thecore host apps."
@@ -100,8 +106,24 @@ module ThecoreWorkspace
 
       def next_steps
         say "Its gem goes to #{@gem_host}: the ATOM CI line publishes each new version once release/<N> is green, " \
-            "with that server's API key from the repo's CI secrets (the line's README names it).\n" \
+            "#{publishing}\n" \
             "Next: cd #{@path} && bundle install && (cd test/dummy && bin/rails db:prepare) && bundle exec rake test"
+      end
+
+      # On GitHub, rubygems.org: trusted publishing (spec #101), so no key; what to register, with the
+      # exact values. Anywhere else: the gem server's key.
+      def publishing
+        unless @gem_host == GemServer::RUBYGEMS && @target.kind == "github"
+          return "with that server's API key from the repo's CI secrets (the line's README names it)."
+        end
+
+        "through RubyGems trusted publishing: no API key. Before its first release, register a GitHub Actions " \
+          "pending trusted publisher on #{PENDING_TRUSTED_PUBLISHERS}: gem name #{@name}, repository owner " \
+          "#{@target.owner}, repository name #{@name}, workflow repository gabrieletassoni/thecore, workflow file " \
+          "atom-ci.yml, no environment. Then put the ID that page shows for your account as " \
+          "`rubygems-owner: \"<ID>\"` under `with:` in .github/workflows/gempush.yml and merge it into release/<N>: " \
+          "RubyGems creates a new gem only for a named owner. Until then the runs on release/<N> are red at the " \
+          "publication, their last job (`Publish + Tag`), and only there."
       end
 
       def apps = @apps || []

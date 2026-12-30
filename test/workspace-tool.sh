@@ -896,6 +896,8 @@ check "in the forge group WORKSPACE.md names, private" \
   [ "$(forge_q 'calls.select { |c| c["endpoint"] == "projects" }.map { |c| [c["host"], *c["body"].values_at("name", "visibility")].join(" ") }.join(",")')" = "gitlab.example.test stock_levels private" ]
 check "merge requests need a green pipeline and nobody pushes to release/3" \
   [ "$(forge_q '[calls.any? { |c| c["body"] && c["body"]["only_allow_merge_if_pipeline_succeeds"] }, calls.select { |c| c["method"] == "POST" && c["endpoint"].end_with?("protected_branches") }.map { |c| c["body"].values_at("name", "push_access_level") }].inspect')" = '[true, [["release/3", 0]]]' ]
+check "a private gem server still needs its API key in the CI secrets, and no trusted publisher is mentioned" bash -c '
+  grep -q "API key" <<< "$0" && ! grep -q "trusted publisher" <<< "$0"' "$out"
 check "with the CI of its forge, publishing to the private gem server" bash -c '
   [ ! -e "$0/.github" ] && grep -qx "  ATOM_CI_PUBLISH_TARGET: https://gems.example.test/" "$0/.gitlab-ci.yml" &&
   grep -q "allowed_push_host.*https://gems.example.test.$" "$0/stock_levels.gemspec"' "$ATOM"
@@ -940,6 +942,13 @@ rc=0; out=$(tw_in "$WS3" add-atom --new pub_atom --public --owner https://github
 check "add-atom --new --public: a public repo, published to rubygems.org (rc $rc: $(tail -3 <<< "$out" | tr '\n' ' '))" bash -c '
   [ "$0" -eq 0 ] && [ "$2" = "pub_atom false" ] && grep -q "publish-target: rubygems$" "$1/.github/workflows/gempush.yml" && grep -q "https://rubygems.org" "$1/pub_atom.gemspec"' \
   "$rc" "$WS3/atoms/pub_atom" "$(forge_q 'calls.select { |c| c["endpoint"] == "user/repos" }.map { |c| c["body"].values_at("name", "private").join(" ") }.join(",")')"
+# RubyGems trusted publishing (#108): no secret, and the exact pending trusted publisher to register
+check "its CI passes no secret: RubyGems trusted publishing" bash -c '! grep -q "secrets\." "$0/.github/workflows/gempush.yml"' "$WS3/atoms/pub_atom"
+check "it says which pending trusted publisher to register, with the exact values, and needs no API key" bash -c '
+  t=$(tr -s " \n" "  " <<< "$0")
+  for v in "no API key" "https://rubygems.org/profile/oidc/pending_trusted_publishers" "gem name pub_atom, repository owner test-dev, repository name pub_atom, workflow repository gabrieletassoni/thecore, workflow file atom-ci.yml, no environment" "rubygems-owner"; do
+    grep -qF "$v" <<< "$t" || { echo "missing: $v"; exit 1; }; done
+  ! grep -q "API key from the repo" <<< "$t"' "$out"
 check "its merges need every job of the line's workflow" \
   [ "$(forge_q 'calls.map { |c| c["body"] }.compact.flat_map { |b| b["rules"] || [] }.select { |r| r["type"] == "required_status_checks" }.flat_map { |r| r["parameters"]["required_status_checks"].map { |c| c["context"] } }.sort.inspect')" \
   = '["atom-ci / Licences", "atom-ci / Lint", "atom-ci / Pins", "atom-ci / Practices", "atom-ci / SBOM", "atom-ci / Security", "atom-ci / Test suite", "atom-ci / Versions"]' ]

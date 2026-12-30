@@ -37,7 +37,8 @@ Two of these settings depend on the plan of the account that owns the repo:
 
 ## What is left to you
 
-- the CI secrets: the gem server's key for an ATOM, the deployment's for an app;
+- the publishing of an ATOM's gem: on GitHub to rubygems.org, a pending trusted publisher on RubyGems and no secret; anywhere else, the gem server's key as a CI secret ([Create an ATOM](new-atom.md#3-first-steps-in-it));
+- the deployment's CI secrets, for an app;
 - who has access, and with which role. Someone must be a Maintainer, or nobody can create stable tags.
 
 Back to [Creating](README.md).
