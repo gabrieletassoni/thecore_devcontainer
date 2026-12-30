@@ -81,6 +81,13 @@ push_calls=$(grep "^push " "$DOCKER_LOG" || echo "")
 assert_contains "$push_calls" "gabrieletassoni/thecore-common:latest"  "pushes :latest"
 assert_contains "$push_calls" "gabrieletassoni/thecore-common:3"       "pushes :MAJOR"
 
+echo ""; echo "-- candidate (#119) --"
+
+rm -f "$DOCKER_LOG"
+CANDIDATE=100-1 bash bin/build-image thecore-common Dockerfile.common 2>/dev/null
+assert_contains "$(grep "^build " "$DOCKER_LOG")" "-t gabrieletassoni/thecore-common:3-candidate-100-1" "CANDIDATE adds the build's candidate tag"
+assert_contains "$(grep "^push " "$DOCKER_LOG")" "push gabrieletassoni/thecore-common:3-candidate-100-1" "and pushes it"
+
 echo ""; echo "-- pre-build hook --"
 
 HOOK="$MOCK_DIR/test-hook.sh"

@@ -293,7 +293,21 @@ mkdir -p "$WORK/project"; ln -s "$REPO" "$WORK/project/.acceptance"
 check "its before_script is valid shell" bash -n <(ci_script .forge-acceptance before_script)
 image=$(sed -nE 's/^ *image: (postgres:[^ ]+).*/\1/p' workspace-template/generated/.devcontainer/docker-compose.yml)
 check "its Postgres is the Workspace's ($image)" grep -q "name: $image " "$CI_FILE"
-check "only a schedule or a person starts it" [ "$(ruby -ryaml -e 'puts YAML.load_file(ARGV[0])["workflow"]["rules"].map { |r| r["if"][/"(.+)"/, 1] }.join(" ")' "$CI_FILE")" = "schedule web" ]
+# gl_job <job> <key>: that key as JSON; gl_job "" <key> a top-level one.
+gl_job() { ruby -ryaml -rjson -e 'y = YAML.load_file(ARGV[0]); y = y.fetch(ARGV[1]) unless ARGV[1].empty?; puts y[ARGV[2]].to_json' "$CI_FILE" "$1" "$2"; }
+check "only a schedule, a person or its own candidate search starts it" \
+  [ "$(ruby -ryaml -e 'puts YAML.load_file(ARGV[0])["workflow"]["rules"].map { |r| r["if"] }' "$CI_FILE" | grep -oE '"(schedule|web|parent_pipeline|push|poll)"' | tr -d '"' | sort -u | xargs)" = "parent_pipeline poll schedule web" ]
+echo "--- a candidate image (#119)"
+check "its pipeline is named after the digest, how the search knows it was tested, and runs in that image" \
+  [ "$(ruby -ryaml -rjson -e 'puts YAML.load_file(ARGV[0])["workflow"]["rules"][0].to_json' "$CI_FILE")" = '{"if":"$CI_PIPELINE_SOURCE == \"parent_pipeline\" && $ACCEPTANCE_DIGEST","variables":{"ACCEPTANCE_PIPELINE":"Candidate $ACCEPTANCE_DIGEST","ACCEPTANCE_DEV_IMAGE":"gabrieletassoni/vscode-devcontainers-thecore@$ACCEPTANCE_DIGEST"}}' ]
+check "the search is the poll schedule's only job, the nightly schedule never runs it" \
+  [ "$(gl_job candidate rules)" = '[{"if":"$CI_PIPELINE_SOURCE == \"schedule\" && $ACCEPTANCE_CANDIDATES == \"poll\""}]' ]
+check "it hands the digest, and nothing else, to a pipeline of its own" \
+  [ "$(gl_job candidate-acceptance variables) $(gl_job candidate-acceptance inherit) $(gl_job candidate-acceptance trigger)" \
+    = '{"ACCEPTANCE_DIGEST":"$CANDIDATE_DIGEST"} {"variables":false} {"include":[{"local":".gitlab-ci.yml"}]}' ]
+check "there is a promote stage between the acceptance and the report, which then names a refused promotion too" \
+  [ "$(gl_job "" stages)" = '["candidate","acceptance","promote","report"]' ]
+check "the search's script is valid shell" bash -n <(ci_script candidate script)
 
 gl_forge "$GREEN" "$GREEN"
 rc=0; out=$(GITLAB_TOKEN= ci forge-acceptance script) || rc=$?
@@ -310,6 +324,10 @@ for text in "POST projects/dev%2Fsandbox%2Facceptance/issues " '"labels":"needs-
 done
 rc=0; out=$(ci forge-acceptance-report script) || rc=$?
 check "the next red night comments on it (rc $rc)" has "POST projects/dev%2Fsandbox%2Facceptance/issues/1/notes " "$(calls | tail -1)"
+
+rm -f "$WORK/project/acceptance-summary"
+rc=0; out=$(ACCEPTANCE_DIGEST=sha256:12ab ci forge-acceptance-report script) || rc=$?
+check "a red candidate is reported there too, by digest (rc $rc)" has "Candidate sha256:12ab: the release tags did not move to it." "$(calls | tail -1)"
 
 echo "=== usage ==="
 for args in "" "run --forge github --owner o" "run --forge nope --owner o --id r1a1" "report --forge github --repo o/r" "nope --forge github"; do

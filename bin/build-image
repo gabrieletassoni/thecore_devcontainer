@@ -7,6 +7,9 @@
 # DOCKERFILE      Path to the Dockerfile, relative to the repo root
 # PRE_BUILD_HOOK  Optional path to a script run in a subshell before docker build
 #
+# CANDIDATE       Env var, set by main.yml to <run id>-<attempt>: also tags and pushes
+#                 :MAJOR-candidate-<run id>-<attempt>, the build GitLab tests (#119).
+#
 # DOCKERUSER defaults to "gabrieletassoni"; override via env var for forks.
 #
 # Exits non-zero if: args are missing, dockerfile not found, hook not found,
@@ -30,12 +33,15 @@ fi
 
 export DOCKERTAG="$DOCKERUSER/$IMAGE_NAME"
 
+CANDIDATE_TAG="${CANDIDATE:+$MAJOR-candidate-$CANDIDATE}"
+
 docker build -f "$DOCKERFILE" \
     --build-arg THECORE_VERSION="${MAJOR}" \
     --build-arg THECORE_IMAGE_VERSION="${DOCKERVERSION}" \
     -t "${DOCKERTAG}:latest" \
     -t "${DOCKERTAG}:${DOCKERVERSION}" \
     -t "${DOCKERTAG}:${MAJOR}" \
+    ${CANDIDATE_TAG:+-t "${DOCKERTAG}:${CANDIDATE_TAG}"} \
     .
 
 # shellcheck source=bin/docker-push.sh

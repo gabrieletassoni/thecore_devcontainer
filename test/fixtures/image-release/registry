@@ -1,0 +1,128 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# A stand-in for Docker Hub in test/image-release.sh, as the real one answers (2026-12-30): the
+# registry's token, manifests (an index with an amd64 image and an "unknown" attestation, as `docker
+# push` of a BuildKit image leaves them) and config blobs, redirected to a host that refuses the
+# registry's token; Hub's login, tag list and tag deletion.
+#
+# Usage: registry DIR   serves on a free port, written to DIR/port. State, one file each:
+#   DIR/tags/<image>/<tag>   the digest the tag names; its mtime is Hub's last_updated
+#   DIR/blobs/<sha256 hex>   every manifest and config
+#   DIR/writes               one line per accepted write
+#   DIR/fail                 when there, the PUT of the tag it names answers 500
+# registry image DIR IMAGE CREATED TEXT   stores an image built at CREATED, prints its digest
+
+require "digest"
+require "fileutils"
+require "json"
+require "socket"
+require "time"
+require "uri"
+
+INDEX = "application/vnd.oci.image.index.v1+json"
+MANIFEST = "application/vnd.oci.image.manifest.v1+json"
+
+def store(dir, text)
+  hex = Digest::SHA256.hexdigest(text)
+  FileUtils.mkdir_p("#{dir}/blobs")
+  File.write("#{dir}/blobs/#{hex}", text)
+  "sha256:#{hex}"
+end
+
+if ARGV[0] == "image"
+  _, dir, image, created, text = ARGV
+  config = store(dir, JSON.generate(created: created, architecture: "amd64", os: "linux", config: { Labels: { x: text } }))
+  child = store(dir, JSON.generate(schemaVersion: 2, mediaType: MANIFEST, config: { digest: config }, layers: [], of: image))
+  attestation = store(dir, JSON.generate(schemaVersion: 2, mediaType: MANIFEST, config: { digest: config }, layers: [1]))
+  puts store(dir, JSON.generate(schemaVersion: 2, mediaType: INDEX, manifests: [
+    { mediaType: MANIFEST, digest: attestation, platform: { architecture: "unknown", os: "unknown" } },
+    { mediaType: MANIFEST, digest: child, platform: { architecture: "amd64", os: "linux" } }
+  ]))
+  exit
+end
+
+DIR = ARGV.fetch(0)
+server = TCPServer.new("127.0.0.1", 0)
+PORT = server.addr[1]
+
+def tag_file(image, tag) = "#{DIR}/tags/#{image}/#{tag}"
+def wrote(line) = File.write("#{DIR}/writes", "#{line}\n", mode: "a")
+
+def manifest(image, ref)
+  digest = ref.start_with?("sha256:") ? ref : (File.exist?(tag_file(image, ref)) ? File.read(tag_file(image, ref)).strip : nil)
+  file = digest && "#{DIR}/blobs/#{digest.delete_prefix('sha256:')}"
+  return [404, {}, '{"errors":[{"code":"MANIFEST_UNKNOWN"}]}'] unless file && File.exist?(file)
+
+  text = File.read(file)
+  [200, { "Content-Type" => JSON.parse(text)["mediaType"], "Docker-Content-Digest" => digest }, text]
+end
+
+def answer(method, uri, headers, body)
+  bearer = headers["authorization"].to_s
+  case [method, uri.path]
+  in ["GET", "/token"]
+    ok = !headers["authorization"] || bearer == "Basic #{['ci:hub-token'].pack('m0')}"
+    writer = headers["authorization"] && URI.decode_www_form(uri.query).to_h["scope"].include?("push")
+    ok ? [200, {}, JSON.generate(token: writer ? "writer" : "reader")] : [401, {}, "{}"]
+  in ["POST", "/v2/auth/token"]
+    JSON.parse(body) == { "identifier" => "ci", "secret" => "hub-token" } ? [200, {}, '{"access_token":"hub"}'] : [401, {}, "{}"]
+  in ["GET", %r{\A/v2/ci/([^/]+)/manifests/(.+)\z}]
+    bearer.empty? ? [401, {}, "{}"] : manifest($1, $2)
+  in ["PUT", %r{\A/v2/ci/([^/]+)/manifests/(.+)\z}]
+    image, tag = $1, $2
+    return [401, {}, "{}"] unless bearer == "Bearer writer"
+    return [500, {}, "{}"] if File.exist?("#{DIR}/fail") && File.read("#{DIR}/fail").strip == tag
+
+    digest = store(DIR, body)
+    FileUtils.mkdir_p(File.dirname(tag_file(image, tag)))
+    File.write(tag_file(image, tag), "#{digest}\n")
+    wrote("tag #{image}:#{tag} #{digest}")
+    [201, { "Docker-Content-Digest" => digest }, ""]
+  in ["GET", %r{\A/v2/ci/[^/]+/blobs/sha256:(\h+)\z}]
+    bearer.empty? ? [401, {}, "{}"] : [307, { "Location" => "http://localhost:#{PORT}/cdn/#{$1}" }, ""]
+  in ["GET", %r{\A/cdn/(\h+)\z}]
+    bearer.empty? ? [200, {}, File.read("#{DIR}/blobs/#{$1}")] : [400, {}, "two authorizations"]
+  in ["GET", %r{\A/v2/repositories/ci/([^/]+)/tags/?\z}]
+    # Two pages whatever page_size says, so that a reader of the first one only is caught.
+    files = Dir["#{DIR}/tags/#{$1}/*"].sort
+    page = URI.decode_www_form(uri.query.to_s).to_h.fetch("page", "1").to_i
+    half = (files.size / 2.0).ceil
+    results = (page == 1 ? files.first(half) : files.drop(half)).map do |f|
+      { name: File.basename(f), digest: File.read(f).strip, last_updated: File.mtime(f).utc.iso8601(6) }
+    end
+    [200, {}, JSON.generate(next: page == 1 ? "http://127.0.0.1:#{PORT}#{uri.path}?page=2" : nil, results: results)]
+  in ["DELETE", %r{\A/v2/repositories/ci/([^/]+)/tags/([^/]+)/?\z}]
+    image, tag = $1, $2
+    return [401, {}, "{}"] unless bearer == "Bearer hub"
+
+    File.delete(tag_file(image, tag))
+    wrote("delete #{image}:#{tag}")
+    [204, {}, ""]
+  else [404, {}, "{}"]
+  end
+end
+
+File.write("#{DIR}/port.new", PORT)
+File.rename("#{DIR}/port.new", "#{DIR}/port")
+loop do
+  Thread.new(server.accept) do |socket|
+    method, target, = socket.gets.to_s.split
+    headers = {}
+    while (line = socket.gets) && line != "\r\n"
+      key, value = line.chomp.split(": ", 2)
+      headers[key.downcase] = value
+    end
+    body = headers["content-length"] ? socket.read(headers["content-length"].to_i) : ""
+    begin
+      code, extra, text = answer(method, URI("http://127.0.0.1#{target}"), headers, body)
+    rescue StandardError => e
+      warn "registry: #{e.class}: #{e.message}"
+      code, extra, text = 500, {}, e.message
+    end
+    head = extra.merge("Content-Length" => text.bytesize, "Connection" => "close").map { |k, v| "#{k}: #{v}\r\n" }.join
+    socket.write("HTTP/1.1 #{code} x\r\n#{head}\r\n#{text}")
+  ensure
+    socket.close
+  end
+end

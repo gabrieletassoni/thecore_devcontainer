@@ -7,7 +7,14 @@
 #   include:
 #     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore_devcontainer/release/3/forge-acceptance/gitlab-ci.yml
 #
-# It runs on that project's pipeline schedule (or by hand), never on a push. What the forge must hold:
+# It runs on that project's pipeline schedules (or by hand), never on a push:
+#   the nightly one          tests the released images (:3).
+#   the candidates' one      several times an hour, with the variable ACCEPTANCE_CANDIDATES=poll: looks for
+#                            a candidate build (:3-candidate) with no pipeline yet and tests it, by digest,
+#                            in a child pipeline named after it (#119). Green, the project's own job in the
+#                            stage `promote` starts .github/workflows/promote.yml here with that digest
+#                            (ACCEPTANCE_DIGEST); red, or not promoted, the report job says so.
+# What the forge must hold:
 #   the acceptance project   ACCEPTANCE_GITLAB_TOKEN, a masked, protected CI/CD variable: an access token
 #                            of the group, role Owner, scopes api and write_repository. Never on the
 #                            group: the throwaway projects would inherit it. Default branch protected.
@@ -15,25 +22,39 @@
 #                            does all of its publish job but the gem push. Nothing in the group but the
 #                            acceptance project: the token is its Owner.
 #   runners                  at least two jobs at a time: this one waits for the pipelines it causes.
-# It uses the published dev image, thecore_devcontainer's latest release/3: the forge needs no
-# privileged runner to build one. See docs/agents/build-and-release.md, "Nightly forge acceptance".
+# It uses a published dev image, released or candidate: the forge needs no privileged runner to build
+# one. See docs/agents/build-and-release.md, "Nightly forge acceptance" and "Release path".
 
 variables:
   ACCEPTANCE_GROUP: $CI_PROJECT_NAMESPACE
   ACCEPTANCE_REF: release/3 # thecore_devcontainer's ref the script comes from
   ACCEPTANCE_DEV_IMAGE: gabrieletassoni/vscode-devcontainers-thecore:3
+  ACCEPTANCE_PIPELINE: Nightly
   # glab is no part of the dev image (a Workspace gets it from a devcontainer feature): a release of
   # gitlab-org/cli, its sha256 from that release's checksums.txt. A bump changes both.
   ACCEPTANCE_GLAB_VERSION: "1.141.0"
   ACCEPTANCE_GLAB_SHA256: 0147da1669cc0833533cc31d444294a9cac14577637eb181a327383c7a063893
 
 workflow:
+  name: $ACCEPTANCE_PIPELINE
   rules:
+    - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $ACCEPTANCE_DIGEST
+      variables:
+        ACCEPTANCE_PIPELINE: Candidate $ACCEPTANCE_DIGEST # bin/image-release untested looks for this name
+        ACCEPTANCE_DEV_IMAGE: gabrieletassoni/vscode-devcontainers-thecore@$ACCEPTANCE_DIGEST
+    - if: $CI_PIPELINE_SOURCE == "parent_pipeline"
+      variables:
+        ACCEPTANCE_PIPELINE: No candidate to test
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $ACCEPTANCE_CANDIDATES == "poll"
+      variables:
+        ACCEPTANCE_PIPELINE: Look for a candidate
     - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: $CI_PIPELINE_SOURCE == "web"
 
 stages:
+  - candidate
   - acceptance
+  - promote # the project's own job: where a promotion starts from is private to the forge
   - report
 
 .forge-acceptance:
@@ -57,9 +78,56 @@ stages:
       echo "$ACCEPTANCE_GLAB_SHA256  .acceptance-glab/glab.tar.gz" | sha256sum --check --quiet
       tar -xzf .acceptance-glab/glab.tar.gz -C .acceptance-glab bin/glab
 
+candidate:
+  extends: .forge-acceptance
+  stage: candidate
+  timeout: 10 minutes
+  retry: 2
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $ACCEPTANCE_CANDIDATES == "poll"
+  script:
+    - |
+      export PATH="$PWD/.acceptance-glab/bin:$PATH"
+      .acceptance/bin/image-release untested --project "$CI_PROJECT_PATH" --file candidate.env
+  artifacts:
+    reports:
+      dotenv: candidate.env
+
+# Always started: a job cannot be left out on what another found. With no candidate it only says so.
+# Without `inherit`, this pipeline's variables would override the ones the child sets itself.
+candidate-acceptance:
+  stage: candidate
+  needs: [candidate]
+  inherit:
+    variables: false
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $ACCEPTANCE_CANDIDATES == "poll"
+  variables:
+    ACCEPTANCE_DIGEST: $CANDIDATE_DIGEST
+  trigger:
+    include:
+      - local: .gitlab-ci.yml
+
+no-candidate:
+  stage: candidate
+  image: $ACCEPTANCE_DEV_IMAGE
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $ACCEPTANCE_DIGEST
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "parent_pipeline"
+  script:
+    - echo "Every candidate was tested already."
+
 forge-acceptance:
   extends: .forge-acceptance
   stage: acceptance
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $ACCEPTANCE_DIGEST
+    - if: $CI_PIPELINE_SOURCE == "parent_pipeline" || $ACCEPTANCE_CANDIDATES == "poll"
+      when: never
+    - when: on_success
   timeout: 2 hours
   resource_group: forge-acceptance
   services:
@@ -102,9 +170,17 @@ forge-acceptance-report:
   extends: .forge-acceptance
   stage: report
   timeout: 10 minutes
-  when: on_failure
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $ACCEPTANCE_DIGEST
+      when: on_failure
+    - if: $CI_PIPELINE_SOURCE == "parent_pipeline" || $ACCEPTANCE_CANDIDATES == "poll"
+      when: never
+    - when: on_failure
   script:
     - |
+      if [ -n "$ACCEPTANCE_DIGEST" ]; then
+        echo "- Candidate $ACCEPTANCE_DIGEST: the release tags did not move to it." >> acceptance-summary
+      fi
       export PATH="$PWD/.acceptance-glab/bin:$PATH"
       .acceptance/bin/forge-acceptance report --forge gitlab --repo "$CI_PROJECT_PATH" --run-url "$CI_PIPELINE_URL" \
         --summary "$PWD/acceptance-summary"

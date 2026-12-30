@@ -53,6 +53,9 @@ jobs:
       - name: Test the release gate
         run: bash test/release-gate.sh
 
+      - name: Test the release of the images
+        run: bash test/image-release.sh
+
       # From this commit, thecore-common included, never pushed.
       - name: Build the dev image
         run: |

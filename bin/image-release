@@ -1,0 +1,40 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# The release of the images (#119): a build is pushed as a candidate, GitLab's forge acceptance tests
+# it, and only a green one gets the release tags, at the same digests. Standard library Ruby, `gh` and
+# `unzip` for the promotion; the logic is in image-release/. See docs/agents/build-and-release.md,
+# "Release path".
+#
+# Usage, in the order of a release:
+#   bin/image-release overdue --hours N
+#       Exit 1 when the latest candidate, older than N hours, never got the release tags.
+#   bin/image-release record --build RUN-ATTEMPT --sha SHA --version V --file FILE [--output FILE]
+#       Writes the record of the build pushed as :MAJOR-candidate-RUN-ATTEMPT (version, commit, the four
+#       digests) and, as artifact=, the name the workflow keeps it under.
+#   bin/image-release announce --file FILE
+#       Points :MAJOR-candidate of the four images at that build: GitLab may test it from now on.
+#   bin/image-release cleanup --days N
+#       Deletes the :MAJOR-candidate-RUN-ATTEMPT tags older than N days.
+#   bin/image-release untested --project GROUP/PROJECT --file FILE
+#       In GitLab's acceptance project, with glab: writes CANDIDATE_DIGEST=, the latest candidate's
+#       digest, empty when that project already has a "Candidate <digest>" pipeline.
+#   bin/image-release promote --digest sha256:… [--output FILE]
+#       Moves the release tags of the four images to the build whose dev image has that digest. Refuses
+#       (exit 1, no tag moved) a digest without a current record left by main.yml on release/3, and a
+#       build older than the one a release tag names. --output gets version= and sha= lines.
+# Environment: DOCKERUSER (default gabrieletassoni); DOCKERHUB_USERNAME and DOCKERHUB_TOKEN to write;
+# GITHUB_REPOSITORY and GH_TOKEN (actions: read) for promote.
+# Exit: 0 done, 1 refused or failed, 2 usage.
+
+require_relative "../image-release/release"
+
+begin
+  exit ImageRelease::CLI.new(ARGV).call
+rescue OptionParser::ParseError, ImageRelease::UsageError => e
+  warn "image-release: #{e.message}"
+  exit 2
+rescue ImageRelease::Error => e
+  warn "image-release: #{e.message}"
+  exit 1
+end

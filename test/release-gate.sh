@@ -50,6 +50,33 @@ check "a red acceptance is named in the run summary" \
 check "that job may read the run's jobs, nothing more" \
   [ "$(wf "$BUILD" 'jobs.values.find { |j| j.to_s.include?("bin/release-gate-summary") }["permissions"].to_json')" = '{"actions":"read"}' ]
 
+echo "=== the candidate (#119) ==="
+PROMOTE=.github/workflows/promote.yml
+steps='jobs["build-and-push-to-docker-hub"]["steps"]'
+# at <text>: the index of the build job's step holding it.
+at() { wf "$BUILD" "$steps.index { |s| s.to_s.include?('$1') }.to_i"; }
+check "each build has a candidate tag of its own" \
+  [ "$(wf "$BUILD" 'jobs["build-and-push-to-docker-hub"]["env"]["CANDIDATE"]')" = '${{ github.run_id }}-${{ github.run_attempt }}' ]
+check "built, recorded, its record kept, and only then announced to GitLab" \
+  [ "$(at bin/build)" -lt "$(at 'image-release record')" -a "$(at 'image-release record')" -lt "$(at upload-artifact)" -a "$(at upload-artifact)" -lt "$(at 'image-release announce')" ]
+check "the record lasts 14 days, as the candidate tags do" \
+  [ "$(wf "$BUILD" "$steps.find { |s| s['uses'].to_s.include?('upload-artifact') }['with'].slice('name', 'retention-days', 'if-no-files-found').to_json")$(at 'image-release cleanup --days 14' | sed 's/^[1-9].*/ cleaned/')" \
+    = '{"name":"${{ steps.record.outputs.artifact }}","retention-days":14,"if-no-files-found":"error"} cleaned' ]
+check "the night is red when the last candidate was never promoted, without holding the build" \
+  [ "$(wf "$BUILD" 'id, j = jobs.find { |_, x| x.to_s.include?("image-release overdue") }; [j["if"], jobs.values.any? { |x| Array(x["needs"]).include?(id) }].to_json')" = "[\"github.event_name == 'schedule'\",false]" ]
+
+echo "=== the promotion ($PROMOTE) ==="
+check "it is started only on demand, with one digest" \
+  [ "$(wf "$PROMOTE" '[y["on"].keys, y["on"]["workflow_dispatch"]["inputs"].transform_values { |i| i["required"] }].to_json')" = '[["workflow_dispatch"],{"digest":true}]' ]
+check "from release/3's own copy" [ "$(wf "$PROMOTE" 'jobs.values.map { |j| j["if"] }.uniq.to_json')" = "[\"github.ref == 'refs/heads/release/3'\"]" ]
+check "one at a time, none cut short" [ "$(wf "$PROMOTE" 'y["concurrency"].to_json')" = '{"group":"promote-images","cancel-in-progress":false}' ]
+check "its run is found by the digest" [ "$(wf "$PROMOTE" 'y["run-name"]')" = 'Promote ${{ inputs.digest }}' ]
+check "the digest reaches no script as text" [ "$(wf "$PROMOTE" 'jobs.values.flat_map { |j| j["steps"] }.count { |s| s["run"].to_s.include?("${{") }')" = 0 ]
+check "it may read the runs and write the GitHub Release, nothing more" \
+  [ "$(wf "$PROMOTE" '[y["permissions"], *jobs.values.map { |j| j["permissions"] }].to_json')" = '[{"contents":"read"},{"actions":"read","contents":"write"}]' ]
+check "the tags move before the GitHub Release is made, and nothing is built" \
+  [ "$(wf "$PROMOTE" 's = jobs.values[0]["steps"].map(&:to_s); [s.index { |x| x.include?("image-release promote") } < s.index { |x| x.include?("gh release create") }, s.join.match?(/docker build|bin\/build/)].to_json')" = '[true,false]' ]
+
 echo "=== the acceptance, called ($ACCEPTANCE) ==="
 check "it can be called, with the App's two secrets (not required: the token check names missing ones) and no input" \
   [ "$(wf "$ACCEPTANCE" 'c = y["on"]["workflow_call"]; [c["inputs"], c["secrets"].transform_values { |s| s["required"] }].to_json')" = '[null,{"ACCEPTANCE_APP_ID":false,"ACCEPTANCE_APP_PRIVATE_KEY":false}]' ]

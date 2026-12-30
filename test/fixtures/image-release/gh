@@ -1,0 +1,30 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# A stand-in for `gh api` in test/image-release.sh: the workflow runs and artifacts of
+# $FAKE_GITHUB (JSON: "artifacts", "runs", and "files" by artifact id, the record each zip holds).
+require "json"
+require "open3"
+require "tmpdir"
+require "uri"
+
+state = JSON.parse(File.read(ENV.fetch("FAKE_GITHUB")))
+abort "gh: only api GET (#{ARGV.inspect})" unless ARGV.size == 2 && ARGV[0] == "api"
+uri = URI("https://api.github.com/#{ARGV[1]}")
+case uri.path
+when "/repos/o/images/actions/artifacts"
+  name = URI.decode_www_form(uri.query).to_h.fetch("name")
+  found = state["artifacts"].select { |a| a["name"] == name }
+  puts JSON.generate(total_count: found.size, artifacts: found)
+when %r{\A/repos/o/images/actions/runs/(\d+)\z}
+  puts JSON.generate(state["runs"].fetch($1))
+when %r{\A/repos/o/images/actions/artifacts/(\d+)/zip\z}
+  Dir.mktmpdir do |dir|
+    File.write("#{dir}/candidate.json", JSON.generate(state["files"].fetch($1)))
+    out, = Open3.capture2("python3", "-c", "import sys,zipfile,io;b=io.BytesIO();z=zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED);z.write(sys.argv[1],'candidate.json');z.close();sys.stdout.buffer.write(b.getvalue())", "#{dir}/candidate.json", binmode: true)
+    $stdout.binmode.write(out)
+  end
+else
+  warn "gh: Not Found (HTTP 404)"
+  exit 1
+end

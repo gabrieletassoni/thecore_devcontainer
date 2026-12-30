@@ -1,0 +1,8 @@
+#!/bin/bash
+# A stand-in for `glab api` in test/image-release.sh: the pipelines named in $FAKE_PIPELINES (one name
+# per line), filtered by name as GitLab does; FAKE_GLAB_FAIL=1 fails every call.
+[ -z "${FAKE_GLAB_FAIL:-}" ] || { echo "glab: 401 Unauthorized" >&2; exit 1; }
+[[ "$*" =~ ^api\ projects/g%2Facceptance/pipelines\?source=parent_pipeline\&per_page=1\&name=(.+)$ ]] \
+  || { echo "glab: unexpected $*" >&2; exit 1; }
+name=$(printf '%b' "$(sed 's/+/ /g; s/%/\\x/g' <<< "${BASH_REMATCH[1]}")")
+if grep -qxF "$name" "$FAKE_PIPELINES"; then echo '[{"id":1}]'; else echo '[]'; fi
