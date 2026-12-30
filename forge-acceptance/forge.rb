@@ -30,6 +30,7 @@ module ForgeAcceptance
     ISSUE_LABEL = "needs-triage"
     PAGE = 100
     LOG_LINES = 60
+    ESCAPES = /\e\[[0-9;?]*[ -\/]*[@-~]/ # a terminal's colours and cursor moves
 
     attr_reader :owner
 
@@ -46,8 +47,8 @@ module ForgeAcceptance
     def command = [self.class::CLI, "api"]
 
     # `<cli> api`: the parsed JSON answer (its text with raw).
-    def api(method, endpoint, body = nil, raw: false)
-      cmd = [*command, "--method", method]
+    def api(method, endpoint, body = nil, raw: false, flags: [])
+      cmd = [*command, "--method", method, *flags]
       cmd += ["--header", "Content-Type: application/json", "--input", "-"] if body
       out, err, status = Open3.capture3(*cmd, endpoint, stdin_data: body ? JSON.generate(body) : "")
       unless status.success?
@@ -73,10 +74,12 @@ module ForgeAcceptance
       end
     end
 
+    def log(endpoint) = api("GET", endpoint, raw: true)
+
     # The repo is about to be deleted, its logs with it: the end of a red job's goes in this run's log.
     def print_log(name, job, endpoint)
-      log = api("GET", endpoint, raw: true)
-      puts "--- #{name}, #{job}: last #{LOG_LINES} log lines", log.lines.last(LOG_LINES).join
+      text = log(endpoint).scrub.gsub(ESCAPES, "")
+      puts "--- #{name}, #{job}: last #{LOG_LINES} log lines", text.lines.last(LOG_LINES).join
     rescue Error => e
       puts "--- #{name}, #{job}: no log (#{e.message})"
     end
