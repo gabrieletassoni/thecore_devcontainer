@@ -38,11 +38,16 @@ module ThecoreWorkspace
 
       # Seconds waited before each new try at replacing the default protection.
       PROTECT_RETRY_DELAYS = [1, 2, 4].freeze
+      # GitLab's answers to a protection of a branch already protected: the
+      # conflict (409), or its uniqueness validation (422, which glab prints
+      # without the status). Any other refusal is raised at once.
+      ALREADY_PROTECTED = /\(HTTP 409\)|\{"message":\["Name has already been taken"\]\}/
 
       # GitLab protects the first pushed branch with the instance's defaults:
       # that protection is replaced by the working rules' one. GitLab applies it
       # asynchronously after the push, so it may land after the DELETE, and the
-      # POST then answers 409: delete it again and retry, a few times (#113).
+      # POST is then refused as ALREADY_PROTECTED: delete it again and retry, a
+      # few times (#113).
       def protect_branch(branch, checks:, direct_push:)
         unless checks.empty?
           api("PUT", "projects/#{@id}", { "only_allow_merge_if_pipeline_succeeds" => true,
@@ -55,7 +60,7 @@ module ThecoreWorkspace
           api("DELETE", "projects/#{@id}/protected_branches/#{escape(branch)}", allow_failure: true)
           api("POST", "projects/#{@id}/protected_branches", body)
         rescue Error => e
-          raise unless e.message.include?("(HTTP 409)") && (delay = delays.shift)
+          raise unless e.message.match?(ALREADY_PROTECTED) && (delay = delays.shift)
 
           sleep delay
           retry

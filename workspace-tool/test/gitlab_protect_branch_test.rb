@@ -19,7 +19,9 @@ class GitLabProtectBranchTest < Minitest::Test
   def setup
     @root = Dir.mktmpdir("gitlab-protect")
     @env = { "PATH" => ENV.fetch("PATH"), "FAKE_FORGE_ROOT" => ENV.fetch("FAKE_FORGE_ROOT", nil),
-             "FAKE_GITLAB_AUTO_PROTECTION" => ENV.fetch("FAKE_GITLAB_AUTO_PROTECTION", nil) }
+             "FAKE_GITLAB_AUTO_PROTECTION" => ENV.fetch("FAKE_GITLAB_AUTO_PROTECTION", nil),
+             "FAKE_GITLAB_PROTECTION_TAKEN" => ENV.fetch("FAKE_GITLAB_PROTECTION_TAKEN", nil),
+             "FAKE_GITLAB_PROTECTION_REFUSAL" => ENV.fetch("FAKE_GITLAB_PROTECTION_REFUSAL", nil) }
     ENV["PATH"] = "#{FAKE_FORGE}#{File::PATH_SEPARATOR}#{ENV.fetch('PATH')}"
     ENV["FAKE_FORGE_ROOT"] = File.join(@root, "forge")
     FileUtils.mkdir_p(ENV.fetch("FAKE_FORGE_ROOT"))
@@ -69,5 +71,29 @@ class GitLabProtectBranchTest < Minitest::Test
 
     error = assert_raises(ThecoreWorkspace::Error) { publish }
     assert_match(%r{POST projects/\d+/protected_branches: .*already exists}, error.message)
+  end
+
+  # The same race caught by GitLab's validation instead: 422, which glab prints
+  # without its status (#113).
+  def test_a_late_default_protection_refused_as_a_taken_name_is_replaced
+    ENV["FAKE_GITLAB_AUTO_PROTECTION"] = "late"
+    ENV["FAKE_GITLAB_PROTECTION_TAKEN"] = "1"
+
+    publish
+
+    assert_equal WANTED, protection
+  end
+
+  def test_another_validation_error_fails_at_once
+    ENV["FAKE_GITLAB_PROTECTION_REFUSAL"] = "Name can't be blank"
+
+    error = assert_raises(ThecoreWorkspace::Error) { publish }
+    assert_match(%r{POST projects/\d+/protected_branches: .*Name can't be blank}, error.message)
+    assert_equal 1, calls("POST", %r{/protected_branches\z})
+  end
+
+  def calls(method, endpoint)
+    File.readlines(File.join(ENV.fetch("FAKE_FORGE_ROOT"), "calls.jsonl")).map { |l| JSON.parse(l) }
+        .count { |c| c["method"] == method && c["endpoint"].match?(endpoint) }
   end
 end
