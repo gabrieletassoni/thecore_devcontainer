@@ -58,8 +58,12 @@ The images are released only through the gate (#118): on every run of `main.yml`
 - **Permissions and secrets**: the workflow grants `contents: read`; the calling job grants `contents: read` and `issues: write` (a called job may not ask for more than its caller gives, and the acceptance's `report` job declares `issues: write`, though it runs only for the nightly: `github.workflow_ref` in a called workflow is the caller's); `build-and-push-to-docker-hub` alone has `contents: write`, for the GitHub Release. The two App secrets are passed by name, not `inherit`, and are optional in `workflow_call`, so a missing one is named by `Check the token` as in a night.
 - **Concurrency**: `forge-acceptance.yml`'s group `forge-acceptance` (`cancel-in-progress: false`) holds for the called run too: the gate waits for a night in progress and the other way round, one acceptance at a time in `thecore-acceptance`. GitHub keeps one waiting run per group, so a third one arriving cancels the waiting one (a cancelled gate pushes nothing; rerun it). The group must never be `main.yml`'s own (`${{ github.workflow }}-${{ github.ref }}`, which a called workflow evaluates as the caller's): the same group deadlocks the called run.
 - **Cost**: every release takes as long as the acceptance (often an hour) and its Actions minutes.
-- **GitLab acceptance**: it runs on the published `:3` (below), after a release, so it is not part of the gate; gating it on a candidate tag is #119.
+- **GitLab acceptance**: it tests each build as a candidate image ("Candidates and promotion" below).
 - `test/release-gate.sh` checks the declarations (every job that pushes or releases needs the acceptance, none runs anyway, no input, the secrets, permissions and concurrency above) and the summary script; the acceptance runs it after its own suite.
+
+### Candidates and promotion
+
+`main.yml` also pushes each build as a candidate (#119): `:3-candidate-<run id>-<attempt>` on the four images, a record of it (version, commit, the four digests) as an artifact named after the dev image's digest, then `:3-candidate`, the latest one. The acceptance on the GitLab forge tests that digest and, green, starts `.github/workflows/promote.yml` with it: `bin/image-release promote` moves the release tags to exactly those digests, or refuses them (`bin/image-release`'s header).
 
 `.github/workflows/trivy.yml` scans the published images after every successful build and fails the nightly run on findings; see `docs/agents/security-scanning.md`.
 

@@ -1,0 +1,65 @@
+name: "Promote images"
+run-name: Promote ${{ inputs.digest }}
+
+# The release of a build (#119): moves the release tags of the four images to the candidate whose dev
+# image has this digest, the same digests GitLab's forge acceptance tested, without a rebuild. Started by
+# the forge that ran that acceptance, once it is green. Refuses a digest that is not a current candidate
+# built by main.yml on release/3, and a build older than the released one. See
+# docs/agents/build-and-release.md, "Release path".
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "Digest of the candidate's vscode-devcontainers-thecore (sha256:...)"
+        required: true
+        type: string
+
+concurrency:
+  group: promote-images
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    name: Promote
+    if: github.ref == 'refs/heads/release/3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Move the release tags
+        id: promote
+        env:
+          DIGEST: ${{ inputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bin/image-release promote --digest "$DIGEST" --output "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.promote.outputs.version }}
+          SHA: ${{ steps.promote.outputs.sha }}
+        run: |
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            echo "Release $VERSION already exists, skipping."
+          else
+            gh release create "$VERSION" \
+              --title "Release $VERSION" \
+              --latest \
+              --notes "Docker images published to Docker Hub:
+          - \`gabrieletassoni/thecore-runtime:$VERSION\`
+          - \`gabrieletassoni/thecore-common:$VERSION\`
+          - \`gabrieletassoni/vscode-devcontainers-thecore:$VERSION\`
+          - \`gabrieletassoni/thecore:$VERSION\`" \
+              --target "$SHA"
+          fi

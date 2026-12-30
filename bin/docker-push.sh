@@ -19,6 +19,7 @@ echo "$DOCKERTAG"
 docker push "$DOCKERTAG:$MAJOR"
 docker push "$DOCKERTAG:$DOCKERVERSION"
 docker push "$DOCKERTAG:latest"
+[[ -z "$CANDIDATE_TAG" ]] || docker push "$DOCKERTAG:$CANDIDATE_TAG"
 # else
 #     exit 0
 # fi
