@@ -1,0 +1,40 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# The release gate's summary (#118): after the forge acceptance called by main.yml was not green,
+# says that the commit's images were not pushed and names each red job of the run with the step it
+# failed or stopped in. Standard library Ruby only. See docs/agents/build-and-release.md, "Release gate".
+#
+# Usage:
+#   gh api --paginate repos/R/actions/runs/ID/attempts/N/jobs | jq -c '.jobs[]' \
+#     | bin/release-gate-summary --result failure|cancelled --sha SHA >> "$GITHUB_STEP_SUMMARY"
+# Reads one job per line (the REST API's job objects) on stdin, writes Markdown. Exit: 0, 2 usage.
+
+require "json"
+require "optparse"
+
+RED = %w[failure cancelled timed_out].freeze
+
+options = {}
+begin
+  OptionParser.new do |o|
+    o.on("--result RESULT") { |v| options[:result] = v }
+    o.on("--sha SHA") { |v| options[:sha] = v }
+  end.parse!(ARGV)
+  raise OptionParser::MissingArgument, "--result and --sha are required" unless options[:result] && options[:sha]
+rescue OptionParser::ParseError => e
+  warn "release-gate-summary: #{e.message}"
+  exit 2
+end
+
+jobs = $stdin.each_line.map(&:strip).reject(&:empty?).map { |line| JSON.parse(line) }
+lines = jobs.select { |j| RED.include?(j["conclusion"]) }.map do |job|
+  step = Array(job["steps"]).find { |s| RED.include?(s["conclusion"]) }
+  where = step ? "step `#{step['name']}` #{step['conclusion']}" : "#{job['conclusion']} before any step"
+  "- `#{job['name']}`: #{where}"
+end
+
+puts "## Images not pushed", ""
+puts "The images of `#{options[:sha]}` were not pushed: the forge acceptance is #{options[:result]}.", ""
+puts lines unless lines.empty?
+puts "", "The acceptance's own summary, when it wrote one, is above; push the fix and it goes out once it passes."

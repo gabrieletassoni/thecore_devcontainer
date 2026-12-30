@@ -26,6 +26,7 @@ thecore_devcontainer/
 │   ├── build-for-dev       # Delegates to build-image (dev image + published-gem hook)
 │   ├── build-for-deploy    # Delegates to build-image (thecore deploy image)
 │   ├── forge-acceptance    # Nightly forge acceptance: throwaway repos on a real forge, their first run green, deleted (#93, #94); the flow is in forge-acceptance/
+│   ├── release-gate-summary # The red release gate's run summary: the commit's images not pushed, each red job and its step (#118)
 │   ├── maintainer-setup    # The maintainer's one-time guided GitHub and registry setup of spec #101 (#102); the logic is in maintainer-setup/
 │   ├── thecore-generators-gem # Builds an unpublished thecore_generators gem from a checkout into build/, for local builds of Dockerfile.dev (#92)
 │   ├── hooks/
@@ -91,10 +92,10 @@ thecore_devcontainer/
 ├── forge-acceptance/       # bin/forge-acceptance: the forge-neutral flow (acceptance.rb), what it needs of a forge (forge.rb), one class per forge (github.rb, gitlab.rb), and the pipeline a GitLab acceptance project includes (gitlab-ci.yml, #94)
 ├── maintainer-setup/       # bin/maintainer-setup: the steps, GitHub's App manifest flow, RubyGems' trusted publisher API (setup.rb)
 ├── test/                   # Shell test suites (see `docs/agents/testing.md`)
-├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger
+├── .github/workflows/main.yml  # CI: push to release/3, nightly, or manual trigger; pushes only after the forge acceptance of the same commit (release gate, see `docs/agents/build-and-release.md`)
 ├── .github/workflows/ci-versions.yml # bin/check-ci-versions: compose images, Ruby and Trivy equal to the ATOM CI line's ci/versions.yml (atom-ci/v3)
 ├── .github/workflows/workspace-guide.yml # bin/check-workspace-guide (blocking): the Workspace guide, help and the CLAUDE.md template in step (spec #77)
-├── .github/workflows/forge-acceptance.yml # Nightly acceptance on GitHub (see `docs/agents/build-and-release.md`, "Nightly forge acceptance")
+├── .github/workflows/forge-acceptance.yml # Acceptance on GitHub: nightly, manual, and called by main.yml as the release gate (see `docs/agents/build-and-release.md`, "Nightly forge acceptance")
 ├── .github/workflows/trivy.yml # Trivy scan of the published images (see `docs/agents/security-scanning.md`)
 ├── .trivyignore.yaml       # CVEs the nightly Trivy fail gate accepts, each with an expiry
 ├── Dockerfile.runtime      # Runtime base definition (slim)
