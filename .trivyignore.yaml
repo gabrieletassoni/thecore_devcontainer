@@ -1,8 +1,8 @@
-# Findings the nightly Trivy fail gate accepts (.github/workflows/trivy.yml). Only the gate reads
-# this file: the Security tab keeps showing them. Each entry is scoped to the binaries that carry
-# it, expires within a quarter (test/security-scan.sh), and says why. When one expires, rebuild
-# first: if Docker has shipped the fix the finding disappears, otherwise extend it with a reason.
-# See docs/agents/security-scanning.md.
+# Findings the Trivy fail gate, run after each promotion, accepts (.github/workflows/trivy.yml).
+# Only the gate reads this file: the Security tab keeps showing them. Each entry is scoped to the
+# binaries that carry it, expires within a quarter (test/security-scan.sh), and says why. When one
+# expires, rebuild first: if Docker has shipped the fix the finding disappears, otherwise extend it
+# with a reason. See docs/agents/security-scanning.md.
 vulnerabilities:
   # vscode-devcontainers-thecore: Docker's own plugin, installed from download.docker.com. On
   # 2026-12-21 buildx v0.39.1 (latest, 2026-11-19) still pins moby/go-archive v0.2.0; buildx

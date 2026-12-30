@@ -14,6 +14,8 @@
 #       ATOM's first run to be green, deletes the repos, also on failure.
 #   bin/forge-acceptance cleanup --forge F --owner O --id rNaM
 #       Deletes that run's repos, for a run that was killed before it could.
+#   bin/forge-acceptance check --forge F --owner O --credential missing|refused|minted [--summary FILE]
+#       Before a run on GitHub: how the App token was minted, and that it reaches repos of O only.
 #   bin/forge-acceptance report --forge F --repo R --run-url URL [--summary FILE]
 #       After a red run: comments on the open acceptance issue of R, or opens it (needs-triage).
 # --id is unique per run: r<run>a<attempt>, digits for both.

@@ -8,7 +8,7 @@
 #
 # Usage, in the order of a release:
 #   bin/image-release overdue --hours N
-#       Exit 1 when the latest candidate, older than N hours, never got the release tags.
+#       Exit 1 when the latest candidate, older than N hours, does not hold :latest and :MAJOR of the four images.
 #   bin/image-release record --build RUN-ATTEMPT --sha SHA --version V --file FILE [--output FILE]
 #       Writes the record of the build pushed as :MAJOR-candidate-RUN-ATTEMPT (version, commit, the four
 #       digests) and, as artifact=, the name the workflow keeps it under.
@@ -22,9 +22,10 @@
 #   bin/image-release promote --digest sha256:… [--output FILE]
 #       Moves the release tags of the four images to the build whose dev image has that digest. Refuses
 #       (exit 1, no tag moved) a digest without a current record left by main.yml on release/3, and a
-#       build older than the one a release tag names. --output gets version= and sha= lines.
+#       build older than the one a release tag names, by its commit or by its date. --output gets
+#       version= and sha= lines.
 # Environment: DOCKERUSER (default gabrieletassoni); DOCKERHUB_USERNAME and DOCKERHUB_TOKEN to write;
-# GITHUB_REPOSITORY and GH_TOKEN (actions: read) for promote.
+# GITHUB_REPOSITORY and GH_TOKEN (actions and contents: read) for promote.
 # Exit: 0 done, 1 refused or failed, 2 usage.
 
 require_relative "../image-release/release"

@@ -30,12 +30,23 @@ module ImageRelease
 
     # The record of the build whose dev image has that digest; an Error says why there is none.
     def find(digest)
+      current(digest) or raise Error, "#{digest} is not a current candidate: no #{WORKFLOW} run of #{BRANCH} left a record of it, " \
+                                      "or the record expired"
+    end
+
+    # The same, nil when there is none.
+    def current(digest)
       artifacts = json("actions/artifacts?name=#{self.class.artifact(digest)}&per_page=100").fetch("artifacts").reject { |a| a["expired"] }
       artifact, run = artifacts.map { |a| [a, json("actions/runs/#{a.dig('workflow_run', 'id')}")] }
                                .find { |_, r| release_build?(r) }
-      artifact or raise Error, "#{digest} is not a current candidate: no #{WORKFLOW} run of #{BRANCH} left a record of it, " \
-                               "or the record expired"
-      check(read(artifact.fetch("id")), digest, run)
+      artifact && check(read(artifact.fetch("id")), digest, run)
+    end
+
+    # Whether commit sha is an ancestor of the other one, and not it; nil when GitHub no longer has one of them.
+    def older?(sha, other)
+      sha != other && json("compare/#{other}...#{sha}").fetch("status") == "behind"
+    rescue NotFound
+      nil
     end
 
     private
@@ -67,9 +78,9 @@ module ImageRelease
 
     def gh(path)
       out, err, status = Open3.capture3("gh", "api", "repos/#{@repo}/#{path}", binmode: true)
-      raise Error, "GitHub, #{path}: #{err.strip}" unless status.success?
+      return out if status.success?
 
-      out
+      raise err.include?("HTTP 404") ? NotFound : Error, "GitHub, #{path}: #{err.strip}"
     end
   end
 
@@ -110,16 +121,22 @@ module ImageRelease
       end
     end
 
-    # A candidate still not released after that time: its acceptance is red, or nothing tests candidates.
+    # A candidate still not released, or only in part, after that time: its acceptance is red, nothing
+    # tests candidates, or its promotion was refused or cut short.
     def check_overdue(hours)
-      candidate = @registry.manifest(DEV, latest)
-      return if candidate.nil? || candidate.digest == @registry.manifest(DEV, @major)&.digest
+      candidate = @registry.manifest(DEV, latest) or return
+      behind = IMAGES.product(["latest", @major]).reject do |image, tag|
+        digest = @registry.manifest(image, latest)&.digest
+        digest && digest == @registry.manifest(image, tag)&.digest
+      end
+      return if behind.empty?
 
       created = @registry.created(DEV, candidate)
       return if created > Time.now - (hours * 3600)
 
-      raise Error, "the candidate built #{created.iso8601} (#{candidate.digest}) never got the release tags: " \
-                   "its GitLab acceptance is red, or did not run"
+      raise Error, "the candidate built #{created.iso8601} (#{candidate.digest}) does not hold " \
+                   "#{behind.map { |image, tag| "#{image}:#{tag}" }.join(', ')}: its GitLab acceptance is red or did " \
+                   "not run, or its promotion was refused or cut short"
     end
 
     # The latest candidate's digest unless that project already has a pipeline named after it.
@@ -153,6 +170,7 @@ module ImageRelease
         [image, @registry.manifest(image, d) || raise(Error, "#{image}@#{d} is no longer in the registry")]
       end
       tags = release_tags(record["version"])
+      check_commit(record, digest, tags)
       moves = tags.flat_map { |tag| IMAGES.map { |image| [image, tag] } }
                   .reject { |image, tag| released?(image, tag, candidates[image]) }
       moves.each do |image, tag|
@@ -164,6 +182,23 @@ module ImageRelease
     end
 
     private
+
+    # A re-run of an old run builds its old commit with a new date, so the dates do not tell. The builds
+    # that count are those the release tags name on the dev image, more than one after a promotion cut
+    # short. One with no record (expired after 14 days) has no known commit, and holds nothing back: the
+    # dates still decide, and a release may not wait on it.
+    def check_commit(record, digest, tags)
+      released = tags.filter_map { |tag| @registry.manifest(DEV, tag)&.digest }.uniq - [digest]
+      released.each do |other|
+        sha = @records.current(other)&.fetch("sha")
+        case sha && @records.older?(record["sha"], sha)
+        when nil then puts "commit of the released #{other} unknown: only the build dates are compared"
+        when true
+          raise Error, "the candidate's commit #{record['sha']} is older than the released one, #{sha}: " \
+                       "push or start a build of the latest commit"
+        end
+      end
+    end
 
     # The exact version first, the tag every consumer follows last.
     def release_tags(version) = [version, "latest", version.split(".").first]

@@ -71,7 +71,6 @@ module ForgeAcceptance
 
     private
 
-    # [problems, notes] of a run that did not end in success.
     def credential_problem(credential)
       case credential
       when "missing" then "#{APP_SECRETS} are missing or empty: no App token was minted"
@@ -81,6 +80,7 @@ module ForgeAcceptance
       end
     end
 
+    # [problems, notes] of a run that did not end in success.
     def red_jobs(name, run)
       red = all("repos/#{owner}/#{name}/actions/runs/#{run.fetch('id')}/jobs?filter=latest", "jobs")
             .reject { |job| FINE.include?(job["conclusion"]) }

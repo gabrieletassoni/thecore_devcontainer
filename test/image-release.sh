@@ -126,6 +126,49 @@ for args in "promote" "promote --digest latest" "promote --digest sha256:12" "cl
   check "'$args' is a usage error (rc $rc)" [ "$rc" = 2 ]
 done
 
+echo "=== the commit of the released build ==="
+# released SHA COMPARE [ARTIFACT_PATCH]: the forge also holds the record of the released build, of commit SHA (run 8),
+# and says COMPARE of the candidate's commit (abc1) against it; none: it does not know one of the two commits.
+released() {
+  local hex; hex=$(at $DEV 3); hex=${hex#sha256:}
+  github 100-1
+  jq --arg hex "$hex" --arg sha "$1" --arg compare "$2" --argjson artifact "${3:-{\}}" '
+    .artifacts += [{id: 6, name: "candidate-\($hex)", expired: false, workflow_run: {id: 8}} + $artifact]
+    | .runs["8"] = (.runs["7"] + {id: 8, head_sha: $sha})
+    | .files["6"] = (.files["5"] | .sha = $sha | .images["vscode-devcontainers-thecore"] = "sha256:\($hex)")
+    | .compare = (if $compare == "none" then {} else {"\($sha)...abc1": $compare} end)' "$FAKE_GITHUB" > "$WORK/x"
+  mv "$WORK/x" "$FAKE_GITHUB"
+}
+# allowed DESC: the candidate gets the release tags, whatever was there.
+allowed() {
+  local rc=0 out; out=$(promote "$candidate") || rc=$?
+  check "$1 (rc $rc: $(tail -1 <<< "$out"))" [ "$rc $(tags 3)" = "0 $(tags 3-candidate)" ]
+}
+# newer_build: a candidate built after the released one, as a re-run or a night of any commit is.
+newer_build() {
+  hub
+  build b 2026-12-30T05:00:00Z 3 latest 3.2026.12.30
+  build 100-1 2026-12-30T09:00:00Z 3-candidate-100-1 3-candidate
+  candidate=$(at $DEV 3-candidate)
+}
+newer_build
+released new1 behind
+refused "a newer build of an older commit than the released one (a re-run of its run)" "$candidate" "is older than the released one"
+newer_build; released abc1 identical
+allowed "the same commit built again, a night's Debian fixes, is promoted"
+newer_build; released old1 ahead
+allowed "a newer commit is promoted"
+newer_build; released new1 diverged
+allowed "a commit that is not an ancestor of the released one is promoted"
+newer_build; released new1 behind '{"expired": true}'
+allowed "a released build whose record expired holds nothing back: its commit is unknown, the dates decide"
+newer_build; released gone none
+allowed "nor does a released commit the forge no longer has (a rewritten history)"
+newer_build; released new1 behind; tag $DEV 3 "$(registry image "$HUB" $DEV 2026-12-29T02:00:00Z old)"
+refused "after a promotion cut short, the commit of the build :latest names counts too" "$candidate" "is older than the released one"
+newer_build; released new1 error
+refused "a forge that cannot compare the commits: nothing is promoted unproved" "$candidate" "HTTP 502"
+
 echo "=== an interrupted promotion ==="
 hub
 build old 2026-12-29T02:00:00Z 3 latest 3.2026.12.29
@@ -167,19 +210,35 @@ check "the four tags of a build older than 14 days are deleted, and nothing else
 
 echo "=== a candidate nobody promotes ==="
 hub
-build old 2026-12-29T02:00:00Z 3
+build old 2026-12-29T02:00:00Z 3 latest old
 check "with no candidate yet nothing is overdue" bin/image-release overdue --hours 12
 build new "$(date -u -d '1 hour ago' +%FT%TZ)" 3-candidate
 check "a recent candidate still has time" bin/image-release overdue --hours 12
 build stuck "$(date -u -d '13 hours ago' +%FT%TZ)" 3-candidate
 rc=0; out=$(bin/image-release overdue --hours 12 2>&1) || rc=$?
 check "an older one is red (rc $rc: $out)" [ "$rc" = 1 ]
-build done "$(date -u -d '13 hours ago' +%FT%TZ)" 3-candidate 3
+build done "$(date -u -d '13 hours ago' +%FT%TZ)" 3-candidate 3 latest
 check "once promoted it is not" bin/image-release overdue --hours 12
+tag thecore 3 "$(at thecore old)"
+rc=0; out=$(bin/image-release overdue --hours 12 2>&1) || rc=$?
+check "a promotion cut short is, naming the tag it did not move (rc $rc: $out)" bash -c '[ "$0" = 1 ] && [[ "$1" == *"thecore:3"* && "$1" != *"$2:3"* ]]' "$rc" "$out" "$DEV"
+
+echo "=== the tag bin/build-image pushes ==="
+# Only docker is a stand-in: the tag bin/build-image pushed is the one bin/image-release looks for and cleans up.
+mkdir -p "$WORK/bin"; printf '#!/bin/bash\n[ "$1" != push ] || echo "$2" >> "%s"\n' "$WORK/pushed" > "$WORK/bin/docker"; chmod +x "$WORK/bin/docker"
+PATH="$WORK/bin:$PATH" CANDIDATE=77-3 bin/build-for-deploy > /dev/null
+pushed=$(cut -d: -f2 "$WORK/pushed")
+hub; build pushed 2026-12-30T02:00:00Z "$pushed"
+rc=0; out=$(bin/image-release record --build 77-3 --sha abc1 --version 3.2026.12.30 --file "$WORK/pushed.json" 2>&1) || rc=$?
+check "its record is found under that tag, $pushed (rc $rc)" [ "$rc $(jq -r .images.thecore "$WORK/pushed.json")" = "0 $(at thecore "$pushed")" ]
+touch -d '15 days ago' "$HUB"/tags/*/"$pushed"
+rc=0; out=$(bin/image-release cleanup --days 14 2>&1) || rc=$?
+check "and it is cleaned up when old (rc $rc)" [ "$rc $(at thecore "$pushed")" = "0 none" ]
 
 echo "=== the candidate GitLab has not tested ==="
 export FAKE_PIPELINES=$WORK/pipelines; : > "$FAKE_PIPELINES"
 # As in GitLab's job: no registry login.
+hub; build next "$(date -u +%FT%TZ)" 3-candidate
 untested() { env -u DOCKERHUB_USERNAME -u DOCKERHUB_TOKEN bin/image-release untested --project g/acceptance --file "$WORK/dotenv" 2>&1; }
 dev=$(at $DEV 3-candidate)
 rc=0; out=$(untested) || rc=$?

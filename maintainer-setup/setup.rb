@@ -333,7 +333,7 @@ module MaintainerSetup
       return token_check(created, installation) if created
 
       @ui.say "  The token check needs the App's key, which is only in the secrets now: it cannot be read back " \
-              "here. #104's first nightly run proves it."
+              "here. Every nightly forge acceptance proves it."
     end
 
     def secret_names
@@ -342,8 +342,7 @@ module MaintainerSetup
 
     def create_app
       if @github.call("GET", "/apps/#{APP_NAME}").ok?
-        raise Error, "the App #{APP_NAME} exists but its key was not stored: delete it at " \
-                     "#{@config.github_web}/organizations/#{ORG}/settings/apps/#{APP_NAME}/advanced, then run this again"
+        raise Error, "the App #{APP_NAME} exists but its key was not stored: #{delete_app(APP_NAME)}"
       end
 
       @ui.say "  Your browser shows GitHub's page to create the App, already filled in: click " \
@@ -357,6 +356,10 @@ module MaintainerSetup
       app
     end
 
+    def delete_app(slug)
+      "delete it at #{@config.github_web}/organizations/#{ORG}/settings/apps/#{slug}/advanced, then run this again"
+    end
+
     def manifest(redirect)
       { "name" => APP_NAME, "url" => "https://github.com/#{SECRETS_REPO}",
         "description" => "Nightly forge acceptance of #{SECRETS_REPO}: creates and deletes throwaway repos of #{ORG}.",
@@ -365,9 +368,14 @@ module MaintainerSetup
         "default_permissions" => APP_PERMISSIONS, "default_events" => [] }
     end
 
+    # Checked before anything is stored: with the secrets there, a later run would take the App for done.
     def store_app(app)
       owner = app.dig("owner", "login")
       raise Error, "the App was created under #{owner}, not #{ORG}: delete it and run this again" unless owner == ORG
+      unless app["permissions"].nil? || app["permissions"] == APP_PERMISSIONS
+        raise Error, "the App's permissions are #{app['permissions'].to_json}, not #{APP_PERMISSIONS.to_json}: " \
+                     "#{delete_app(app.fetch('slug'))}"
+      end
 
       set_secret(APP_ID_SECRET, app.fetch("id").to_s)
       set_secret(APP_KEY_SECRET, app.fetch("pem"))
@@ -375,9 +383,6 @@ module MaintainerSetup
       @progress["app_id"] = app.fetch("id")
       @ui.done("App #{app['slug']} (id #{app['id']}) created; id and private key stored as secrets " \
                "#{APP_ID_SECRET} and #{APP_KEY_SECRET} of #{SECRETS_REPO}")
-      return if app["permissions"].nil? || app["permissions"] == APP_PERMISSIONS
-
-      raise Error, "the App's permissions are #{app['permissions'].to_json}, not #{APP_PERMISSIONS.to_json}"
     end
 
     # The value goes from memory to gh's standard input: never an argument, a file or the output.
@@ -505,7 +510,7 @@ module MaintainerSetup
         @progress[key] = Time.now.utc.iso8601
         @ui.done("confirmed by you")
       end
-      @ui.say "  It cannot be read back: no API shows it. #110's extension release proves it."
+      @ui.say "  It cannot be read back: no API shows it; the extension's next release proves it."
     end
   end
 

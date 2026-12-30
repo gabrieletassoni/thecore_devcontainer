@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test suite for the Trivy fail gate and the nightly build it scans (docs/agents/security-scanning.md)
+# Test suite for the Trivy fail gate, run after each promotion, and the nightly build that feeds it (docs/agents/security-scanning.md)
 # Usage: bash test/security-scan.sh
 # Reads the workflows and .trivyignore.yaml only: no docker daemon, no network.
 
@@ -30,17 +30,18 @@ build_cron=$(grep -oE 'cron: "[^"]+"' "$BUILD" || true)
 if [[ "$build_cron" =~ ^cron:\ \"[0-9]+\ [0-9]+\ \*\ \*\ \*\"$ ]]; then ok "build runs every day ($build_cron)"
 else fail "build runs every day — got: '${build_cron}'"; fi
 
-# ── The fail gate scans the image that nightly build just pushed ──────────────
+# ── The fail gate scans what a promotion just released ────────────────────────
 echo "Fail gate ($SCAN)"
 
 if grep -qE '^\s+schedule:' "$SCAN"; then fail "scan has no cron of its own (it would race the build)"
 else ok "scan has no cron of its own (it would race the build)"; fi
 
-gate=$(step_block "$SCAN" "Fail the nightly run on findings")
+gate=$(step_block "$SCAN" "Fail on findings")
 if [[ -n "$gate" ]]; then ok "fail gate step exists"; else fail "fail gate step exists"; fi
 
-if grep -qF "github.event.workflow_run.event == 'schedule'" <<<"$gate"; then ok "gate runs only after the scheduled build"
-else fail "gate runs only after the scheduled build — got: $(grep -E '^\s+if:' <<<"$gate" || echo none)"; fi
+if grep -qF 'workflows: ["Promote images"]' "$SCAN" && grep -qF "if: github.event_name == 'workflow_run'" <<<"$gate"
+then ok "gate runs after every promotion, never on a scan started by hand"
+else fail "gate runs after every promotion, never on a scan started by hand — got: $(grep -E '^\s+if:' <<<"$gate" || echo none)"; fi
 
 if grep -qE "trivyignores: $IGNORE\$" <<<"$gate"; then ok "gate reads $IGNORE"
 else fail "gate reads $IGNORE"; fi
