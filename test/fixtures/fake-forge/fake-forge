@@ -11,7 +11,9 @@
 # so `git push` works offline, and GitLab's auto-protection of the first pushed
 # branch is simulated (a second protection of it answers 409, as GitLab does;
 # FAKE_GITLAB_AUTO_PROTECTION=late or stuck, it lands after the first DELETE or
-# never goes away).
+# never goes away; FAKE_GITLAB_PROTECTION_TAKEN=1, that second protection answers
+# GitLab's validation error 422 "Name has already been taken" instead;
+# FAKE_GITLAB_PROTECTION_REFUSAL=<message>, every protection answers 422 with it).
 #
 # Every call is appended to $FAKE_FORGE_ROOT/calls.jsonl:
 #   {"cli":"gh","host":"github.com","method":"POST","endpoint":"user/repos","body":{...}}
@@ -40,6 +42,9 @@ def respond(status, body)
   return exit(0) if status < 400
 
   message = body.is_a?(Hash) ? body["message"] : "error"
+  # glab prints an array of validation messages as a Go map, without the status.
+  return warn("#{CLI}: map[message:[#{message.join(' ')}]]") || exit(1) if message.is_a?(Array)
+
   warn "#{CLI}: #{message} (HTTP #{status})"
   exit 1
 end
@@ -316,7 +321,10 @@ def gitlab(req)
       respond 204, nil
     when "POST"
       name = b.fetch("name")
+      refusal = ENV.fetch("FAKE_GITLAB_PROTECTION_REFUSAL", "")
+      respond 422, { "message" => [refusal] } unless refusal.empty?
       if project["protected"].key?(name) || auto.call(name)
+        respond 422, { "message" => ["Name has already been taken"] } if ENV["FAKE_GITLAB_PROTECTION_TAKEN"] == "1"
         respond 409, { "message" => "Protected branch '#{name}' already exists" }
       end
       project["protected"][name] = b
