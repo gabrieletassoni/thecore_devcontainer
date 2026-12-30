@@ -100,7 +100,7 @@ thecore_devcontainer/
 ├── .github/workflows/workspace-guide.yml # bin/check-workspace-guide (blocking): the Workspace guide, help and the CLAUDE.md template in step (spec #77)
 ├── .github/workflows/forge-acceptance.yml # Acceptance on GitHub: nightly, manual, and called by main.yml as the release gate (see `docs/agents/build-and-release.md`, "Nightly forge acceptance")
 ├── .github/workflows/trivy.yml # Trivy scan of the released images, after each promotion (see `docs/agents/security-scanning.md`)
-├── .trivyignore.yaml       # CVEs the nightly Trivy fail gate accepts, each with an expiry
+├── .trivyignore.yaml       # CVEs the Trivy fail gate, run after each promotion, accepts, each with an expiry
 ├── Dockerfile.runtime      # Runtime base definition (slim)
 ├── Dockerfile.common       # Full base definition
 ├── Dockerfile.dev          # Dev image definition

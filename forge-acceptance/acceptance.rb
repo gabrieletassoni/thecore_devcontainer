@@ -176,14 +176,15 @@ module ForgeAcceptance
       return @forge.comment_issue(@repo, number, "Red again: #{run_url}\n\n#{summary}") if number
 
       @forge.create_issue(@repo, TITLE, <<~BODY)
-        The nightly forge acceptance failed: #{run_url}
+        The forge acceptance failed: #{run_url}
 
         #{summary}
 
         It creates a Workspace, an app and an ATOM with `thecore-workspace` in throwaway repos and waits for
         their first CI run to be green. Those repos are deleted: the end of each red job's log is in the run's
-        log. While the latest run is red, thecore_devcontainer is not released (`CLAUDE.md`). Later red nights
-        comment here; close this once a run is green.
+        log. Nothing is held back by hand: each build passes its own acceptance before thecore_devcontainer
+        releases it, so a fix goes out as soon as it passes (docs/agents/build-and-release.md, "Release path").
+        Later red runs comment here; close this once a run is green.
       BODY
     end
   end
@@ -207,7 +208,7 @@ module ForgeAcceptance
       case @command
       when "run" then finish(Acceptance.new(forge, @options).call)
       when "cleanup" then finish(Cleaner.new(forge).of(@options[:id]))
-      when "check" then finish(forge.check(@options[:credential]), green: "The token reaches #{forge.owner} only.")
+      when "check" then passed(forge.check(@options[:credential]))
       when "report"
         puts "Reported in #{Report.new(forge, @options[:repo]).call(@options[:run_url], summary)}"
         0
@@ -232,10 +233,17 @@ module ForgeAcceptance
     end
 
     # A passed check leaves the summary to the run.
-    def finish(problems, green: "Green.")
-      text = problems.empty? ? "#{green}\n" : problems.map { |p| "- #{p}\n" }.join
+    def passed(problems)
+      return finish(problems) if problems.any?
+
+      puts "The token reaches #{@options[:owner]} only."
+      0
+    end
+
+    def finish(problems)
+      text = problems.empty? ? "Green.\n" : problems.map { |p| "- #{p}\n" }.join
       puts text
-      write_summary(text) unless problems.empty? && @command == "check"
+      write_summary(text)
       problems.empty? ? 0 : 1
     end
 

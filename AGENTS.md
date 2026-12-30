@@ -22,7 +22,7 @@ See [CLAUDE.md](CLAUDE.md) for the project overview and conventions; topic detai
 These are the non-obvious structural decisions that affect how to implement features or fixes:
 
 ### Build Pipeline — Single Deep Module
-`bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` is the only place that knows about tagging strategy, `DOCKERUSER`, and push mechanics (a candidate tag, never a release one: `promote.yml` moves those). The three entry points (`build-common`, `build-for-dev`, `build-for-deploy`) are one-liners that call it. When adding a new image or changing build behavior, change `bin/build-image` — not the entry points.
+`bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` is the only place that builds, tags a build and pushes it (`DOCKERUSER`, the local tags, the candidate tag). What happens to the tags after the push (`:MAJOR-candidate`, the release tags, the clean-up) is `image-release/release.rb`'s, which reads the candidate tag in the same format (`test/image-release.sh` holds the two together). The four entry points (`build-runtime`, `build-common`, `build-for-dev`, `build-for-deploy`) are one-liners that call it. When adding a new image or changing build behavior, change `bin/build-image` — not the entry points.
 
 Pre-build hooks (optional third arg) live in `bin/hooks/` and run as isolated subprocesses, not sourced.
 

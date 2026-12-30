@@ -22,8 +22,8 @@
 #                            does all of its publish job but the gem push. Nothing in the group but the
 #                            acceptance project: the token is its Owner.
 #   runners                  at least two jobs at a time: this one waits for the pipelines it causes.
-# It uses a published dev image, released or candidate: the forge needs no privileged runner to build
-# one. See docs/agents/build-and-release.md, "Nightly forge acceptance" and "Release path".
+# It uses a published dev image, released or candidate (the report always the released one): the forge
+# needs no privileged runner to build one. See docs/agents/build-and-release.md, "Nightly forge acceptance" and "Release path".
 
 variables:
   ACCEPTANCE_GROUP: $CI_PROJECT_NAMESPACE
@@ -165,9 +165,11 @@ forge-acceptance:
     paths:
       - acceptance-summary
 
-# Its own job, so it also reports an acceptance job that timed out.
+# Its own job, so it also reports an acceptance job that timed out, and in the released image: a
+# candidate too broken to run git or curl must still be reported.
 forge-acceptance-report:
   extends: .forge-acceptance
+  image: gabrieletassoni/vscode-devcontainers-thecore:3
   stage: report
   timeout: 10 minutes
   rules:
@@ -179,7 +181,7 @@ forge-acceptance-report:
   script:
     - |
       if [ -n "$ACCEPTANCE_DIGEST" ]; then
-        echo "- Candidate $ACCEPTANCE_DIGEST: the release tags did not move to it. If its acceptance is green, its promotion was refused or failed." >> acceptance-summary
+        echo "- Candidate $ACCEPTANCE_DIGEST was not released, or only in part. If its acceptance is green, its promotion was refused, failed or was cut short: its log names each tag it moved." >> acceptance-summary
       fi
       export PATH="$PWD/.acceptance-glab/bin:$PATH"
       .acceptance/bin/forge-acceptance report --forge gitlab --repo "$CI_PROJECT_PATH" --run-url "$CI_PIPELINE_URL" \

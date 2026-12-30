@@ -19,7 +19,7 @@ permissions:
 # The release gate (#118): the GitHub forge acceptance runs on this same commit first, and the images
 # are pushed only if it is green, as a candidate: no release tag moves here, promote.yml does it once
 # GitLab's acceptance passed on them (#119). No input and no condition skips either: a fix for a red
-# night goes out as soon as the fix itself passes. See docs/agents/build-and-release.md, "Release path".
+# night goes out as soon as the fix itself passes. A run started by hand on another branch only tests it. See docs/agents/build-and-release.md, "Release path".
 jobs:
   acceptance:
     name: Forge acceptance
@@ -55,8 +55,8 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
             | jq -c '.jobs[]' | bin/release-gate-summary --result "$RESULT" --sha "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-  # Red in the night's run when the last candidate never got the release tags: its GitLab acceptance is
-  # red, or nothing tests candidates any more. It holds nothing back: the new build may be the fix.
+  # Red in the night's run when the last candidate does not hold every floating release tag: its GitLab
+  # acceptance is red, its promotion was refused or cut short, or nothing tests candidates any more. It holds nothing back: the new build may be the fix.
   overdue:
     name: Last candidate promoted
     if: github.event_name == 'schedule'
@@ -72,6 +72,8 @@ jobs:
 
   build-and-push-to-docker-hub:
     needs: acceptance
+    # Another branch's build would take :3-candidate over, and could never be promoted.
+    if: github.ref == 'refs/heads/release/3'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

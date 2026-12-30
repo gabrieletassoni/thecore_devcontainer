@@ -117,7 +117,7 @@ Format: `MAJOR.YEAR.MONTH.DAY`
 - Date components — computed at build time in `bin/version.sh`
 - Example: `3.2026.6.9`
 
-Each image is tagged `:latest`, `:MAJOR`, and `:MAJOR.YEAR.MONTH.DAY`.
+Each released image is tagged `:latest`, `:MAJOR`, and `:MAJOR.YEAR.MONTH.DAY`. A build is pushed as `:MAJOR-candidate-<run id>-<attempt>` only, and `:MAJOR-candidate` names the latest one; a promotion gives it the release tags.
 
 `bin/version.sh` exports: `$MAJOR`, `$MINOR`, `$PATCH`, `$BUILD`, `$DOCKERVERSION`.
 
@@ -137,7 +137,7 @@ Each image is tagged `:latest`, `:MAJOR`, and `:MAJOR.YEAR.MONTH.DAY`.
 
 ### Deep Module: `bin/build-image`
 
-`bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` is the single build module, and pushes a candidate. All four entry points delegate to it. It owns: DOCKERUSER, tagging strategy (`:latest`, `:MAJOR`, `:DOCKERVERSION`), build-arg injection, and push mechanics. Override `DOCKERUSER` via env var for forks.
+`bin/build-image IMAGE_NAME DOCKERFILE [PRE_BUILD_HOOK]` is the single build module, and pushes a candidate. All four entry points delegate to it. It owns: DOCKERUSER, the local tags (`:latest`, `:MAJOR`, `:DOCKERVERSION`), the candidate tag (`:MAJOR-candidate-$CANDIDATE`, the only one it pushes), build-arg injection, and push mechanics. Override `DOCKERUSER` via env var for forks.
 
 ### Conventions
 
@@ -266,15 +266,16 @@ Optional: `ADMIN_PASSWORD`, the first admin's password. If `ADMIN_PASSWORD` is u
 
 ## CI/CD (`.github/workflows/main.yml`)
 
-- **Triggers**: push to `release/3`, nightly (02:00 UTC), manual `workflow_dispatch`
+- **Triggers**: push to `release/3`, nightly (02:00 UTC), manual `workflow_dispatch`; only `release/3` is built
 - **Concurrency**: cancels in-progress runs for the same ref
-- **Secrets required**: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`
+- **Secrets required**: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, and the acceptance App's `ACCEPTANCE_APP_ID`, `ACCEPTANCE_APP_PRIVATE_KEY`
 - **Steps**:
-  1. Docker Hub login
-  2. Checkout with submodules
-  3. Docker Buildx setup
-  4. `./bin/build` (builds all four images, runtime first, and pushes them as a candidate)
-  5. The candidate's record and `:3-candidate`; the release tags and the GitHub Release are `promote.yml`'s, after GitLab's acceptance
+  1. The release gate: the forge acceptance on the same commit; nothing below runs unless it is green
+  2. Docker Hub login
+  3. Checkout with submodules
+  4. Docker Buildx setup
+  5. `./bin/build` (builds all four images, runtime first, and pushes them as a candidate)
+  6. The candidate's record and `:3-candidate`; the release tags and the GitHub Release are `promote.yml`'s, after GitLab's acceptance
 
 ---
 

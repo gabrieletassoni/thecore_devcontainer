@@ -2,7 +2,8 @@
 # frozen_string_literal: true
 
 # A stand-in for `gh api` in test/image-release.sh: the workflow runs and artifacts of
-# $FAKE_GITHUB (JSON: "artifacts", "runs", and "files" by artifact id, the record each zip holds).
+# $FAKE_GITHUB (JSON: "artifacts", "runs", "files" by artifact id, the record each zip holds, and
+# "compare", the status by BASE...HEAD, "error" for a 502; two commits it does not list are a 404).
 require "json"
 require "open3"
 require "tmpdir"
@@ -23,6 +24,12 @@ when %r{\A/repos/o/images/actions/artifacts/(\d+)/zip\z}
     File.write("#{dir}/candidate.json", JSON.generate(state["files"].fetch($1)))
     out, = Open3.capture2("python3", "-c", "import sys,zipfile,io;b=io.BytesIO();z=zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED);z.write(sys.argv[1],'candidate.json');z.close();sys.stdout.buffer.write(b.getvalue())", "#{dir}/candidate.json", binmode: true)
     $stdout.binmode.write(out)
+  end
+when %r{\A/repos/o/images/compare/(.+)\z}
+  case (status = state["compare"]&.fetch($1, nil))
+  when nil then abort "gh: Not Found (HTTP 404)"
+  when "error" then abort "gh: Server Error (HTTP 502)"
+  else puts JSON.generate(status: status)
   end
 else
   warn "gh: Not Found (HTTP 404)"

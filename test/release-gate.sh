@@ -43,6 +43,8 @@ check "a job pushes the images" [ "$(wf "$BUILD" "$pushing.size")" -ge 1 ]
 check "every job that pushes or releases needs the acceptance" [ "$(wf "$BUILD" "$pushing.reject { |id| gated.(id) }.inspect")" = '[]' ]
 check "and none runs it anyway when the acceptance is not green (no always(), failure() or cancelled())" \
   [ "$(wf "$BUILD" "$pushing.select { |id| jobs[id][\"if\"].to_s.match?(/always|failure|cancelled|!/) }.inspect")" = '[]' ]
+check "only release/3 is built and announced: a run started by hand on another branch stops at the acceptance" \
+  [ "$(wf "$BUILD" "$pushing.map { |id| jobs[id]['if'] }.uniq.to_json")" = "[\"github.ref == 'refs/heads/release/3'\"]" ]
 check "there is no input, so nothing skips the gate" [ "$(wf "$BUILD" 'y["on"].values.compact.select { |t| t.is_a?(Hash) && t.key?("inputs") }.size')" = 0 ]
 check "no job of it skips the acceptance by condition" [ "$(wf "$BUILD" 'jobs[callers[0]].key?("if")')" = false ]
 check "a red acceptance is named in the run summary" \

@@ -9,6 +9,7 @@ require "uri"
 module ImageRelease
   class Error < StandardError; end
   class UsageError < Error; end
+  class NotFound < Error; end
 
   # A manifest exactly as the registry holds it: tagging those bytes again keeps the digest.
   Manifest = Data.define(:digest, :type, :body)

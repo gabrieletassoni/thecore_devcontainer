@@ -40,8 +40,8 @@ standin() {
 # Runs the command with standard input $1 (each line one answer), against the current stand-in.
 run() {
   printf '%b' "$1" | MAINTAINER_SETUP_GITHUB_API=$STANDIN_URL/api MAINTAINER_SETUP_GITHUB_WEB=$STANDIN_URL/web \
-    MAINTAINER_SETUP_RUBYGEMS=$STANDIN_URL/rubygems MAINTAINER_SETUP_BROWSER=$FIX/browser \
-    MAINTAINER_SETUP_STATE=$STANDIN_ROOT/progress.json MAINTAINER_SETUP_WAIT=20 \
+    MAINTAINER_SETUP_RUBYGEMS=$STANDIN_URL/rubygems MAINTAINER_SETUP_BROWSER=${BROWSER_STANDIN:-$FIX/browser} \
+    MAINTAINER_SETUP_STATE=$STANDIN_ROOT/progress.json MAINTAINER_SETUP_WAIT=${WAIT:-20} \
     bin/maintainer-setup 2>&1
 }
 st() { ruby -rjson -e 'd = JSON.parse(File.read(ARGV[0])); puts(eval(ARGV[1]))' "$STANDIN_ROOT/state.json" "$1"; }
@@ -66,7 +66,11 @@ no_secret() {
 
 echo "=== usage ==="
 rc=0; out=$(bin/maintainer-setup --help 2>&1) || rc=$?
-check "--help exits 0 and names what it sets up (rc $rc)" bash -c '[ "$0" -eq 0 ]' "$rc"
+check "--help exits 0 (rc $rc)" [ "$rc" -eq 0 ]
+for text in "organisation thecore-acceptance" "nightly acceptance's GitHub App" "RubyGems trusted publishers of the 12 ATOM gems" \
+  "trusted publisher on Open VSX" "Visual Studio Marketplace"; do
+  check "--help names what it sets up: $text" has "$text" "$out"
+done
 check "--help says the nightly-watcher App command follows" has "nightly-watcher" "$out"
 rc=0; bin/maintainer-setup --bogus > /dev/null 2>&1 || rc=$?
 check "an unknown option is a usage error (rc $rc)" [ "$rc" -eq 2 ]
@@ -95,8 +99,7 @@ check "a gem already registered is not registered again" [ "$(calls POST /rubyge
 check "each gem's publisher is read back" [ "$(grep -c '"method":"GET","path":"/rubygems/api/v1/gems/.*/trusted_publishers"' "$STANDIN_ROOT/calls.jsonl")" -ge 24 ]
 check "the Open VSX and Marketplace pages were opened" bash -c \
   'grep -q open-vsx.org "$0/opened" && grep -q marketplace.visualstudio.com "$0/opened"' "$STANDIN_ROOT"
-check "the steps that cannot be read back say so and name #110" bash -c \
-  '[ "$(grep -c "cannot be read back.*#110" <<< "$0")" -ge 2 ]' "$out"
+check "the steps that cannot be read back say so and what proves them" [ "$(grep -c "cannot be read back.*the extension's next release proves it" <<< "$out")" = 2 ]
 check "the values for Open VSX and the Marketplace are given" bash -c \
   'grep -q thecore_code_extension <<< "$0" && grep -q main.yml <<< "$0"' "$out"
 check "the end names the nightly-watcher command that follows" has "nightly-watcher" "$out"
@@ -108,7 +111,7 @@ rc=0; out=$(run '') || rc=$?
 check "a run with every step done needs no input and ends green (rc $rc: $out)" [ "$rc" -eq 0 ]
 check "it creates no second App and stores no secret again" bash -c \
   '[ "$0" = 1 ] && [ "$1" = "$2" ]' "$(st 'd["manifests"].size')" "$before" "$(st 'd["secret_writes"]')"
-check "the token check it cannot repeat without the key names #104" bash -c 'grep -q "#104" <<< "$0"' "$out"
+check "the token check it cannot repeat without the key names the run that does it" has "Every nightly forge acceptance proves it" "$out"
 
 echo "=== stopped half way, then resumed ==="
 standin '{"rubygems_keys":{"rubygems_good":{}}}'
@@ -149,6 +152,33 @@ standin '{"selection":"selected"}'
 rc=0; out=$(run '\n\n') || rc=$?
 check "an App installed on selected repos only is refused, saying to choose all (rc $rc)" \
   bash -c '[ "$0" -eq 1 ] && grep -q "All repositories" <<< "$1"' "$rc" "$out"
+
+# refused_app DESC TEXT: the run stops, saying TEXT, with no secret stored, printed or kept.
+refused_app() {
+  local rc=0; out=$(run '\n\n') || rc=$?
+  check "$1 (rc $rc: $(tail -1 <<< "$out"))" bash -c '[ "$0" -eq 1 ] && grep -qF -- "$2" <<< "$1"' "$rc" "$out" "$2"
+  check "  and nothing is stored" [ "$(st 'd["secrets"].size')" = 0 ]
+}
+standin '{"org_role":"member"}'
+refused_app "an organisation of that name owned by someone else is refused" "exists but you are not its owner"
+standin '{"org_role":"admin","app":true}'
+refused_app "an App whose key was not stored, what a run cut short leaves, is refused with the page to delete it" \
+  "/web/organizations/thecore-acceptance/settings/apps/thecore-acceptance-nightly/advanced"
+standin '{"org_role":"admin","app_owner":"someone-else"}'
+refused_app "an App created under another account is refused" "created under someone-else, not thecore-acceptance"
+no_secret "$out" && ok "  no secret printed or kept" || fail "  no secret printed or kept"
+standin '{"org_role":"admin","app_permissions":{"actions":"read","metadata":"read"}}'
+refused_app "an App with other permissions than asked is refused before its key is stored" 'permissions are {"actions":"read","metadata":"read"}'
+check "  saying to delete it" has "delete it at $STANDIN_URL/web/organizations/thecore-acceptance/settings/apps/thecore-acceptance-nightly/advanced" "$out"
+rc=0; out=$(run '\n\n') || rc=$?
+check "  and the next run does not take it for done (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "its key was not stored" <<< "$1"' "$rc" "$out"
+standin '{"org_role":"admin"}'
+BROWSER_STANDIN=true WAIT=1 refused_app "a browser GitHub never sends back stops the wait" "GitHub did not send the browser back"
+
+standin '{"rubygems_keys":{"rubygems_good":{"otp":"654321"}}}'
+rc=0; out=$(run '\n\nrubygems_good\n1\n2\n3\n') || rc=$?
+check "three wrong one-time codes stop the run (rc $rc)" bash -c '[ "$0" -eq 1 ] && grep -q "refused the one-time code three times" <<< "$1"' "$rc" "$out"
+check "nothing registered" [ "$(st 'd["publishers"].values.flatten.size')" = 0 ]
 
 standin '{"login":"someone-else"}'
 rc=0; out=$(run '') || rc=$?

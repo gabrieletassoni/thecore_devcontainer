@@ -15,7 +15,7 @@ Only after completing this sequence should any code be written.
 
 ## Project Overview
 
-This repository builds and publishes the four Docker images (`gabrieletassoni/thecore-runtime`, `gabrieletassoni/thecore-common`, `gabrieletassoni/vscode-devcontainers-thecore`, `gabrieletassoni/thecore`) that provide a standardized development and deployment environment for **Thecore**-based Ruby on Rails applications. It does **not** contain a Rails application itself — it is infrastructure/tooling. GitHub Actions builds and pushes all four, runtime first, on every push to `release/3`, once the forge acceptance passed on that commit (the release gate).
+This repository builds and publishes the four Docker images (`gabrieletassoni/thecore-runtime`, `gabrieletassoni/thecore-common`, `gabrieletassoni/vscode-devcontainers-thecore`, `gabrieletassoni/thecore`) that provide a standardized development and deployment environment for **Thecore**-based Ruby on Rails applications. It does **not** contain a Rails application itself — it is infrastructure/tooling. GitHub Actions builds all four, runtime first, on every push to `release/3`, once the forge acceptance passed on that commit (the release gate), and pushes them as a candidate; the release tags move to it only when GitLab's acceptance passed on it (the release path).
 
 ## Where things are
 

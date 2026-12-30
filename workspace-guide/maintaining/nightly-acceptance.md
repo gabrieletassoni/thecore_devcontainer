@@ -23,7 +23,7 @@ Something between the tool, the generators, the shared CI and the forge is broke
 **If you maintain thecore_devcontainer:**
 
 1. Open the run linked in the issue. Its log has the end of each red job's log, because the repos are already gone.
-2. Find which part is to blame: the tool, `thecore_generators`, the ATOM CI line in `thecore`, a gem, the forge, or the check's own access (an expired token is red too, since the night proved nothing).
+2. Find which part is to blame: the tool, `thecore_generators`, the ATOM CI line in `thecore`, a gem, the forge, or the check's own access (on GitHub a missing or refused credential of its App, on a GitLab an expired token: red too, since the night proved nothing).
 3. Fix it in the repo it belongs to. thecore_devcontainer's images cannot go out meanwhile: each of its releases runs the same check on its own commit first and pushes nothing while it is red, so a fix there goes out as soon as it passes.
 4. Start the workflow by hand, without waiting for the night, and close the issue when it is green.
 

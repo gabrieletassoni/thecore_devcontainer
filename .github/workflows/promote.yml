@@ -4,7 +4,8 @@ run-name: Promote ${{ inputs.digest }}
 # The release of a build (#119): moves the release tags of the four images to the candidate whose dev
 # image has this digest, the same digests GitLab's forge acceptance tested, without a rebuild. Started by
 # the forge that ran that acceptance, once it is green. Refuses a digest that is not a current candidate
-# built by main.yml on release/3, and a build older than the released one. See
+# built by main.yml on release/3, and a build
+# older than the released one, by commit or by date. See
 # docs/agents/build-and-release.md, "Release path".
 on:
   workflow_dispatch:

@@ -12,6 +12,9 @@
 # Usage: stand-in ROOT   (writes the port to ROOT/port, then serves until killed)
 # ROOT/scenario.json (optional): {"login": "<gh user>", "selection": "all"|"selected",
 #   "org_on_open": false (the maintainer does not create the organisation),
+#   "org_role": "admin"|"member" (the organisation is there from the start, with that role in it),
+#   "app": true (so is an App of that name), "app_owner": "<login>" (where the App ends up instead),
+#   "app_permissions": {...} (what the App has instead of what the manifest asks),
 #   "rubygems_keys": {"<key>": {"otp": "<code>"} | {"refuse": true} | {}},
 #   "publishers": {"<gem>": [<trusted_publisher payload>, ...]}  (already registered)}
 # ROOT/state.json: everything created, read by the test. ROOT/calls.jsonl: one line per request.
@@ -31,7 +34,12 @@ GEM_FIELDS = %w[repository_owner repository_name workflow_filename environment w
                 workflow_repository_name].freeze
 
 def state
-  File.exist?(STATE_FILE) ? JSON.parse(File.read(STATE_FILE)) : { "secrets" => {}, "publishers" => SCENARIO["publishers"] || {} }
+  return JSON.parse(File.read(STATE_FILE)) if File.exist?(STATE_FILE)
+
+  data = { "secrets" => {}, "publishers" => SCENARIO["publishers"] || {} }
+  data["org"] = { "login" => "thecore-acceptance", "repos" => [] } if SCENARIO["org_role"]
+  data["app"] = { "id" => 1, "slug" => "thecore-acceptance-nightly" } if SCENARIO["app"]
+  data
 end
 
 def save(data) = File.write(STATE_FILE, JSON.pretty_generate(data))
@@ -104,7 +112,7 @@ def github_user_api(method, path, req, data)
   in ["GET", "/user"]
     json(200, { "login" => SCENARIO.fetch("login", "gabrieletassoni") }, { "X-OAuth-Scopes" => "gist, read:org, repo, workflow" })
   in ["GET", %r{\A/user/memberships/orgs/([^/]+)\z}]
-    org && org["login"] == Regexp.last_match(1) ? json(200, { "role" => "admin", "state" => "active" }) : json(404, { "message" => "Not Found" })
+    org && org["login"] == Regexp.last_match(1) ? json(200, { "role" => SCENARIO.fetch("org_role", "admin"), "state" => "active" }) : json(404, { "message" => "Not Found" })
   in ["GET", %r{\A/orgs/([^/]+)\z}]
     org && org["login"] == Regexp.last_match(1) ? json(200, { "login" => org["login"] }) : json(404, { "message" => "Not Found" })
   in ["GET", %r{\A/orgs/([^/]+)/installations\z}]
@@ -138,9 +146,9 @@ def github_web(method, path, query, req, data)
 
     manifest = JSON.parse(form_fields(req[:body]).fetch("manifest"))
     data["manifests"] = data.fetch("manifests", []) << manifest.merge("created_in" => Regexp.last_match(1))
-    data["app"] = { "id" => 424_242, "slug" => manifest["name"].downcase, "owner" => Regexp.last_match(1),
+    data["app"] = { "id" => 424_242, "slug" => manifest["name"].downcase, "owner" => SCENARIO.fetch("app_owner", Regexp.last_match(1)),
                     "pem" => OpenSSL::PKey::RSA.new(2048).to_pem, "code" => "standin-code-#{rand(1_000_000)}",
-                    "permissions" => manifest["default_permissions"], "events" => manifest["default_events"],
+                    "permissions" => SCENARIO.fetch("app_permissions", manifest["default_permissions"]), "events" => manifest["default_events"],
                     "public" => manifest["public"], "client_id" => "Iv23standin" }
     location = "#{manifest['redirect_url']}?code=#{data['app']['code']}&state=#{query['state']}"
     text(302, "", { "Location" => location })
