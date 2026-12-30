@@ -28,6 +28,7 @@
 # FAKE_GH_PLAN (the plan of the user and of every organisation, default pro;
 # "hidden": not in the answer, as for a login that may not see it). On the plans
 # free and hidden, a private repo's rulesets are refused, as GitHub's free plan does.
+# FAKE_GH_BEFORE_ESCAPES=1: a gh without --allow-escape-sequences, which prints a coloured log as it is.
 
 require "json"
 require "fileutils"
@@ -57,6 +58,9 @@ def parse(argv)
     when "--hostname" then args[:host] = argv.shift
     when "-X", "--method" then args[:method] = argv.shift
     when "-H", "--header" then argv.shift
+    when "--allow-escape-sequences"
+      warn("unknown flag: #{a}") || exit(1) if ENV["FAKE_GH_BEFORE_ESCAPES"]
+      args[:escapes] = true
     when "--input" then args[:body] = JSON.parse(argv.shift == "-" ? $stdin.read : "{}")
     else args[:endpoint] = a
     end
@@ -192,7 +196,7 @@ def github(req)
     refuse_rulesets_on_the_free_plan(repo)
     respond 200, []
   else
-    github_acceptance(m, e, b)
+    github_acceptance(m, e, b, req[:escapes])
   end
 end
 
@@ -200,7 +204,7 @@ end
 # $FAKE_FORGE_ROOT/runs.json, { "<repo>": { "polls": N, "conclusion": "...", "jobs": [...] } }: absent at
 # the first listing, in progress until the Nth, then completed ("polls": null, never; "error": N, the Nth
 # listing answers 502).
-def github_acceptance(m, e, b)
+def github_acceptance(m, e, b, escapes)
   path, query = e.split("?", 2)
   params = CGI.parse(query.to_s).transform_values(&:first)
   page = lambda { |list|
@@ -223,7 +227,12 @@ def github_acceptance(m, e, b)
     repo = state["projects"][full] or respond(404, { "message" => "Not Found" })
     run = JSON.parse(File.read(File.join(ROOT, "runs.json"))).fetch(name)
     if what.end_with?("logs")
-      puts "log of the red job in #{name}"
+      # As gh does since it guards the terminal: a coloured log only with the flag, which older ones refuse.
+      unless escapes || ENV["FAKE_GH_BEFORE_ESCAPES"]
+        warn "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"
+        exit 1
+      end
+      puts "\e[31mlog of the red job\e[0m in #{name}"
       exit 0
     end
     respond 200, { "total_count" => run["jobs"].size, "jobs" => page.call(run["jobs"]) } if what.end_with?("jobs")

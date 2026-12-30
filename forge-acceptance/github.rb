@@ -15,6 +15,7 @@ module ForgeAcceptance
     # atom-ci.yml, atom-ci/v3.
     PUBLISH_JOB = "Publish + Tag"
     EXPECTED_STEP = "Get a RubyGems credential"
+    ALLOW_ESCAPES = "--allow-escape-sequences"
     FINE = %w[success skipped neutral].freeze
     # The App and the Actions secrets of thecore_devcontainer it mints its tokens from (#102, #104).
     APP = "thecore-acceptance-nightly"
@@ -78,6 +79,16 @@ module ForgeAcceptance
         "GitHub refused the App credential (#{APP_SECRETS}): no token for #{owner}. Is the key still one of " \
         "the App #{APP}'s, and is the App installed on #{owner}, on all its repos?"
       end
+    end
+
+    # A job's log is coloured, and a recent gh prints escape sequences only when told to; an older one does
+    # not know the flag.
+    def log(endpoint)
+      super
+    rescue Error => e
+      raise unless e.message.include?(ALLOW_ESCAPES)
+
+      api("GET", endpoint, raw: true, flags: [ALLOW_ESCAPES])
     end
 
     # [problems, notes] of a run that did not end in success.

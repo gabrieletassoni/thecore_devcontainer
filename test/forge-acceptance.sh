@@ -73,8 +73,12 @@ forge "$(red "$(job 'test / Test suite' failure 'Host app tests and coverage')")
 rc=0; out=$(run) || rc=$?
 check "a red job of the app's first run is red (rc $rc)" [ "$rc" -eq 1 ]
 check "naming repo, job and step in the summary" grep -qx -- "- $APP: job test / Test suite: failure (Host app tests and coverage)" "$WORK/summary"
-check "the job's log is kept in the output" has "log of the red job in $APP" "$out"
+check "the job's log, coloured on the forge, is kept in the output, without the escapes" \
+  bash -c 'grep -qF "log of the red job in $1" <<< "$0" && ! grep -q "$(printf "\033")" <<< "$0"' "$out" "$APP"
 check "the repos are deleted" [ "$(repos)" = "$KEPT" ]
+forge "$(red "$(job 'test / Test suite' failure 'Host app tests and coverage')")" "$GREEN"
+out=$(FAKE_GH_BEFORE_ESCAPES=1 run) || true
+check "also with a gh that knows no --allow-escape-sequences" has "log of the red job in $APP" "$out"
 
 forge "$GREEN" "$(red "$(job 'atom-ci / Publish + Tag' failure 'Check the SBOM')")"
 rc=0; run > /dev/null || rc=$?
