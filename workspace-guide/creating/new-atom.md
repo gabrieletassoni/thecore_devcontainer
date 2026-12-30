@@ -38,7 +38,20 @@ bundle exec rake test
 
 Then:
 
-- **Give the repo the gem server's API key,** as a CI secret on the forge. The ATOM's CI file names it: on GitHub it is what follows `secrets.` at the end of `.github/workflows/gempush.yml`, set with `gh secret set <NAME>`; on GitLab it is the variable that the job `atom-ci-publish` of the ATOM CI line, which the file includes, gives to `GEM_HOST_API_KEY`: add it, masked, to the project or its group. Until it is there, the first pipeline is red at its last step, the publication, and only there.
+- **Let the gem be published.** Until you do, the first pipeline is red at its last step, the publication, and only there.
+  - **A public ATOM on GitHub needs no API key:** the ATOM CI line publishes it to rubygems.org through RubyGems trusted publishing. Before its first release, sign in to rubygems.org and add a GitHub Actions pending trusted publisher at <https://rubygems.org/profile/oidc/pending_trusted_publishers>, with the values the command printed:
+
+    | Field | Value |
+    | --- | --- |
+    | Gem name | `<gem>` |
+    | Repository owner | the repo's owner on GitHub |
+    | Repository name | `<gem>` |
+    | Workflow repository | `gabrieletassoni/thecore` |
+    | Workflow file | `atom-ci.yml` |
+    | Environment | none |
+
+    RubyGems creates a new gem only for an account the workflow names. In `.github/workflows/gempush.yml`, add `rubygems-owner: "<ID>"` under `with:`, where `<ID>` is the number that same page shows for your account. Merge that change into `release/3`, and the gem is published. Never give the repo an API key for rubygems.org.
+  - **Any other ATOM needs the gem server's API key** as a CI secret on the forge. On GitHub (a private gem server), the ATOM's CI file names the secret: it is what follows `secrets.` at the end of `.github/workflows/gempush.yml`; set it with `gh secret set <NAME>`. On GitLab, it is the variable that the job `atom-ci-publish` of the ATOM CI line, which the file includes, gives to `GEM_HOST_API_KEY`: add it, masked, to the project or its group.
 - **Commit `test/dummy/db/schema.rb`** as soon as the ATOM has migrations, and again each time you add one. `bin/rails db:migrate` in `test/dummy` writes it. The pipeline starts from an empty database and fills it from this file: without it, the tests that use your tables fail there, even when they pass on your machine.
 - **Fill in its `CLAUDE.md`**, and its line in the Repos section of `WORKSPACE.md`.
 
