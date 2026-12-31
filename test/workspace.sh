@@ -114,10 +114,12 @@ nocomments() { sed -E 's|^[[:space:]]*//.*||' "$1"; }
 mapfile -t FEATURES < <(nocomments "$DCJ" | grep -oE '"ghcr\.io/[^"]+"[[:space:]]*:' | grep -oE 'ghcr\.io/[^"]+')
 for f in devcontainers/features/docker-outside-of-docker devcontainers/features/common-utils \
   devcontainers-extra/features/apt-packages devcontainers/features/node devcontainers/features/github-cli \
-  devcontainers-extra/features/claude-code; do
+  devcontainers/features/python devcontainers-extra/features/claude-code; do
   check "feature $f is there, pinned by major" bash -c 'printf "%s\n" "${@:1}" | grep -qxE "ghcr\.io/$0:[0-9]+"' "$f" "${FEATURES[@]}"
 done
 check "a glab feature is there, pinned by major" bash -c 'printf "%s\n" "$@" | grep -qE "/(glab|gitlab-cli):[0-9]+$"' _ "${FEATURES[@]}"
+ODOOLY=$(nocomments "$DCJ" | sed -nE 's/.*"toolsToInstall": *"odooly==([^",]*)".*/\1/p')
+check "Odooly is pinned to an exact version ($ODOOLY)" bash -c '[[ "$0" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]' "$ODOOLY"
 check "the generated devcontainer-lock.json exists" [ -s "$LOCK" ]
 for f in "${FEATURES[@]}"; do
   check "feature $f is pinned by major and locked" bash -c '[[ "$0" =~ :[0-9]+$ ]] && grep -qF "\"$0\": {" "$1"' "$f" "$LOCK"
@@ -211,8 +213,8 @@ rm -f "$WS/Gemfile.workspace" "$WS/Gemfile.workspace.lock" "$WS/.devcontainer/.e
 
 # ── devcontainer up ───────────────────────────────────────────────────────────
 echo "=== devcontainer up ==="
-# A throwaway host HOME with logins to mount; ~/.config/glab-cli, ~/.config/git
-# and ~/.claude.json are missing on purpose (initializeCommand creates them).
+# A throwaway host HOME with logins to mount; ~/.config/glab-cli, ~/.config/git,
+# ~/.odooly and ~/.claude.json are missing on purpose (initializeCommand creates them).
 mkdir -p "$FAKE_HOME/.claude" "$FAKE_HOME/.config/gh" "$FAKE_HOME/.ssh" "$FAKE_HOME/.docker"
 echo marker > "$FAKE_HOME/.config/gh/hosts.yml"
 echo marker > "$FAKE_HOME/.ssh/known_hosts"
@@ -252,15 +254,26 @@ check "an account's git settings, included by folder, hold in a submodule and no
   [ "$got" = "work@example.com me@example.com " ]
 check "the glab login, ~/.claude, ~/.claude.json and ~/.docker/config.json are mounted" \
   inside 'test -d ~/.config/glab-cli && test -d ~/.claude && test -f ~/.claude.json && test -f ~/.docker/config.json'
+# Odooly's odooly.ini holds an API key (#136)
+check "~/.odooly is created on the host when missing, for its user only ($(stat -c %a "$FAKE_HOME/.odooly" 2> /dev/null))" \
+  [ "$(stat -c %a "$FAKE_HOME/.odooly" 2> /dev/null)" = 700 ]
+echo marker > "$FAKE_HOME/.odooly/odooly.ini" || true
+check "the Odooly login is mounted at the same path" [ "$(inside 'cat ~/.odooly/odooly.ini')" = marker ]
+chmod 750 "$FAKE_HOME/.odooly" || true
+(cd "$WS" && HOME=$FAKE_HOME bash .devcontainer/host-logins.sh)
+check "host-logins.sh run again leaves an existing ~/.odooly as it was" \
+  [ "$(stat -c %a "$FAKE_HOME/.odooly" 2> /dev/null) $(cat "$FAKE_HOME/.odooly/odooly.ini" 2> /dev/null)" = "750 marker" ]
 check "~/.config is the user's (mounts did not make it root's)" inside 'touch ~/.config/x'
 check "initializeCommand captured the identity in .devcontainer/.env" \
   grep -qx "HOST_USER=$(id -un)" "$WS/.devcontainer/.env"
 
 # ── features, the system-tests profile, the Workspace's extensions (#84) ──────
 echo "=== features and extensions ==="
-for t in gh glab claude node npm docker lsof htop strace netstat killall ncdu nano vi less dialog man jq zip ip; do
+for t in gh glab odooly claude node npm docker lsof htop strace netstat killall ncdu nano vi less dialog man jq zip ip; do
   check "$t is on PATH" inside "command -v $t > /dev/null"
 done
+got=$(inside 'odooly --version' || true)
+check "odooly runs, at the pinned version ($got)" bash -c '[ -n "$1" ] && [[ "$0" == *"$1"* ]]' "$got" "$ODOOLY"
 host_daemon=$("${DOCKER[@]}" info --format '{{.ID}}' 2> /dev/null || true)
 check "docker talks to the host daemon, without sudo" \
   bash -c '[ -n "$0" ] && [ "$0" = "$1" ]' "$host_daemon" "$(inside "docker info --format '{{.ID}}'")"

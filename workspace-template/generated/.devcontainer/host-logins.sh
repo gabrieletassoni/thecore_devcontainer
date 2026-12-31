@@ -7,6 +7,7 @@
 # stop VS Code from opening the folder.
 mkdir -p ~/.claude ~/.config/gh ~/.config/git ~/.config/glab-cli ~/.docker 2> /dev/null
 [ -e ~/.ssh ] || mkdir -m 700 ~/.ssh 2> /dev/null
+[ -e ~/.odooly ] || mkdir -m 700 ~/.odooly 2> /dev/null # odooly.ini holds an API key
 [ -e ~/.claude.json ] || echo '{}' > ~/.claude.json 2> /dev/null
 [ -e ~/.docker/config.json ] || echo '{}' > ~/.docker/config.json 2> /dev/null
 exit 0

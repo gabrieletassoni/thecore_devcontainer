@@ -48,6 +48,13 @@
 		"ghcr.io/devcontainers/features/node:1": { "version": "lts" },
 		"ghcr.io/devcontainers/features/github-cli:1": {},
 		"ghcr.io/SrzStephen/devcontainer-features/gitlab-cli:1": {},
+		// The Odooly CLI, for a tracker on Odoo Project, through pipx on Debian's own
+		// Python. A feature locks only its own version, never the tools it installs:
+		// Odooly is pinned here.
+		"ghcr.io/devcontainers/features/python:1": {
+			"version": "os-provided",
+			"toolsToInstall": "odooly==3.0.9"
+		},
 		"ghcr.io/devcontainers-extra/features/claude-code:2": {}
 	},
 

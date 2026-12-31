@@ -46,7 +46,7 @@ git config --global user.email "you@example.com"
 
 You need an account on the forge, with access to the repos you will work on. Your machine's git must be able to clone from it, by SSH or HTTPS, only if you [clone a Workspace](clone-a-workspace.md). For SSH, see [SSH keys](../annexes/ssh-keys.md); with a personal and a work account, [Several GitHub accounts](../annexes/github-accounts.md).
 
-You don't have to install the forge CLIs, `gh` for GitHub and `glab` for GitLab: they are in the container, where you log in once ([Open a Workspace](open-a-workspace.md#3-log-in-once)). Which forge your Workspace uses is in the Forge section of its `WORKSPACE.md`.
+You don't have to install the forge CLIs, `gh` for GitHub and `glab` for GitLab: they are in the container, where you log in once ([Open a Workspace](open-a-workspace.md#3-log-in-once)). Which forge your Workspace uses is in the Forge section of its `WORKSPACE.md`. The same goes for `odooly`, the command line for a tracker on Odoo.
 
 ## Check
 
