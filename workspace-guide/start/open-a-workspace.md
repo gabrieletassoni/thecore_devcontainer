@@ -44,17 +44,17 @@ glab auth login --hostname <gitlab host>      # GitLab
 
 The `workflow` permission lets git push the CI files of a GitHub repo. The login is saved in the folders of your machine listed above, so it survives a rebuild and is shared by all your Workspaces. If you were already logged in on your machine but not here, the machine keeps the token in its keyring, which the container can't read: log in here too. With more than one account on GitHub, log in once for each: [gh with several accounts](../annexes/github-accounts.md#7-gh-with-several-accounts).
 
-If your Workspace's tracker is Odoo (the Tracker section of `WORKSPACE.md` says so), write your login once in `~/.odooly/odooly.ini`, in the container or on your machine: it is the same file. Make an API key in your Odoo profile and use it as the password:
+If your Workspace's tracker is Odoo (the Tracker section of `WORKSPACE.md` says so), write your login once in `~/.odooly/odooly.ini`, in the container or on your machine: it is the same file. Make an API key in your Odoo profile and put it there:
 
 ```ini
 [<environment>]
-server = https://<odoo host>
+server = https://<odoo host>/jsonrpc
 database = <database>
 username = <your login>
-password = <your API key>
+api_key = <your API key>
 ```
 
-Then `chmod 600 ~/.odooly/odooly.ini`, and check it with `odooly -c ~/.odooly/odooly.ini --env <environment>`. The key is a [secret](../rules/secrets.md): never commit it.
+From Odoo 19 on, leave `/jsonrpc` out of the address. Then `chmod 600 ~/.odooly/odooly.ini`, and check it with `odooly -c ~/.odooly/odooly.ini --env <environment>`: it opens a console, which Ctrl+D closes. The key is a [secret](../rules/secrets.md): never commit it.
 
 ## 4. Let git push
 

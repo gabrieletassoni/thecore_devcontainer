@@ -76,7 +76,11 @@
 				"mhutchie.git-graph",
 				"github.vscode-github-actions",
 				"gabrieletassoni.thecore",
-				"Anthropic.claude-code"
+				"Anthropic.claude-code",
+				// Left out: the python feature above, there for Odooly only, adds them.
+				"-ms-python.python",
+				"-ms-python.vscode-pylance",
+				"-ms-python.autopep8"
 			],
 			"settings": {
 				"rubyLsp.rubyVersionManager": { "identifier": "none" },

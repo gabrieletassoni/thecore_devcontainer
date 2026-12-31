@@ -134,6 +134,9 @@ for e in Shopify.ruby-lsp misogi.ruby-rubocop timonwong.shellcheck foxundermoon.
   rogalmic.bash-debug gabrieletassoni.thecore Anthropic.claude-code; do
   check "VS Code extension $e is listed" grep -q "\"$e\"" "$DCJ"
 done
+for e in ms-python.python ms-python.vscode-pylance ms-python.autopep8; do
+  check "the python feature's VS Code extension $e is left out" grep -q "\"-$e\"" "$DCJ"
+done
 check "no socket-gid script in a Workspace (docker-outside-of-docker aligns the group)" \
   bash -c '[ ! -e "$0/.devcontainer/docker-socket-gid.sh" ] && ! grep -q "group_add\|docker.sock" "$0/.devcontainer/docker-compose.yml"' "$WS"
 # The Workspace's own extensions, as a Workspace would write them: an extra
@@ -255,14 +258,14 @@ check "an account's git settings, included by folder, hold in a submodule and no
 check "the glab login, ~/.claude, ~/.claude.json and ~/.docker/config.json are mounted" \
   inside 'test -d ~/.config/glab-cli && test -d ~/.claude && test -f ~/.claude.json && test -f ~/.docker/config.json'
 # Odooly's odooly.ini holds an API key (#136)
-check "~/.odooly is created on the host when missing, for its user only ($(stat -c %a "$FAKE_HOME/.odooly" 2> /dev/null))" \
-  [ "$(stat -c %a "$FAKE_HOME/.odooly" 2> /dev/null)" = 700 ]
+odooly_mode() { stat -c %a "$FAKE_HOME/.odooly" 2> /dev/null || true; }
+check "~/.odooly is created on the host when missing, for its user only ($(odooly_mode))" [ "$(odooly_mode)" = 700 ]
 echo marker > "$FAKE_HOME/.odooly/odooly.ini" || true
 check "the Odooly login is mounted at the same path" [ "$(inside 'cat ~/.odooly/odooly.ini')" = marker ]
 chmod 750 "$FAKE_HOME/.odooly" || true
 (cd "$WS" && HOME=$FAKE_HOME bash .devcontainer/host-logins.sh)
 check "host-logins.sh run again leaves an existing ~/.odooly as it was" \
-  [ "$(stat -c %a "$FAKE_HOME/.odooly" 2> /dev/null) $(cat "$FAKE_HOME/.odooly/odooly.ini" 2> /dev/null)" = "750 marker" ]
+  [ "$(odooly_mode) $(cat "$FAKE_HOME/.odooly/odooly.ini" 2> /dev/null)" = "750 marker" ]
 check "~/.config is the user's (mounts did not make it root's)" inside 'touch ~/.config/x'
 check "initializeCommand captured the identity in .devcontainer/.env" \
   grep -qx "HOST_USER=$(id -un)" "$WS/.devcontainer/.env"
@@ -273,7 +276,7 @@ for t in gh glab odooly claude node npm docker lsof htop strace netstat killall 
   check "$t is on PATH" inside "command -v $t > /dev/null"
 done
 got=$(inside 'odooly --version' || true)
-check "odooly runs, at the pinned version ($got)" bash -c '[ -n "$1" ] && [[ "$0" == *"$1"* ]]' "$got" "$ODOOLY"
+check "odooly runs, at the pinned version ($got)" bash -c '[ -n "$1" ] && [ "$0" = "$1" ]' "$got" "$ODOOLY"
 host_daemon=$("${DOCKER[@]}" info --format '{{.ID}}' 2> /dev/null || true)
 check "docker talks to the host daemon, without sudo" \
   bash -c '[ -n "$0" ] && [ "$0" = "$1" ]' "$host_daemon" "$(inside "docker info --format '{{.ID}}'")"
