@@ -29,6 +29,9 @@ x-vars: &vars
   FRONTEND_DOMAIN: ${FE_SUBDOMAIN}.${BASE_DOMAIN}
   FRONTEND_URL: https://${FE_SUBDOMAIN}.${BASE_DOMAIN}
   RAILS_LOG_LEVEL: ${RAILS_LOG_LEVEL:-info}
+  # N when docker-deploy.sh installs a release candidate X.Y.Z-rc.N, else empty: the app itself
+  # reports X.Y.Z (#142)
+  THECORE_RELEASE_CANDIDATE: ${THECORE_RELEASE_CANDIDATE:-}
 
 # Optional limits per service (ADR 0011): <SERVICE>_MEM_LIMIT (3g, 512m) and <SERVICE>_CPUS (2, 0.5)
 # in the installation's .env; 0, the default, is no limit. The backend's entrypoint works out Puma's

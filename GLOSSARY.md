@@ -156,6 +156,7 @@ Builds and pushes a Docker image inside a CI pipeline (GitLab CI context):
 - Takes `$1` = Dockerfile path, `$2` = version tag.
 - Runs `docker build` with `--network=host`, `--no-cache`, `--pull`.
 - Passes `--build-arg CUSTOMBUILDDIR=./vendor/custombuilds/<dirname>/` and `--build-arg CI_REGISTRY_IMAGE` and `--build-arg CI_COMMIT_TAG`.
+- For a release candidate (`THECORE_RELEASE_CANDIDATE`, from `app-compile.sh`), labels the image with its number: `io.github.gabrieletassoni.thecore.release-candidate=N` (#142).
 - When the project has no `.dockerignore`, copies `/etc/thecore/docker/dockerignore.default` in for the build and removes it afterwards; a project's own `.dockerignore` is kept as it is (#27).
 - Before login and push, runs `image-forbidden-paths.sh` on the built image: the build fails, and nothing is pushed, if the image contains `vendor/external`, `vendor/submodules` or a `.env*` file (#27).
 - Logs in to `$CI_REGISTRY` and pushes.
@@ -170,9 +171,12 @@ Builds and pushes a Docker image inside a CI pipeline (GitLab CI context):
 ### `app-compile.sh`
 Run from inside a Thecore Rails app repo to build its application image:
 - Reads version from a local `version` file.
-- Sets `IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend:$version`.
+- Sets `IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend:$IMAGE_TAG`, the tag from `image-tag.sh`.
 - Falls back to `/etc/thecore/docker/Dockerfile` (the two-stage app build) if no `Dockerfile` present in `$CURDIR`.
-- Delegates to `/usr/bin/docker-build.sh`.
+- Delegates to `docker-build.sh`, next to it.
+
+### `image-tag.sh`
+Sourced by `app-compile.sh` and `docker-deploy.sh` with the `version` file's content, so that build and deploy agree on the tag (#142): the pipeline's `THECORE_IMAGE_TAG` (`X.Y.Z-rc.N` or `X.Y.Z`, whose `X.Y.Z` must be the version's, else exit 5), or the version when it is not set. Exports `IMAGE_TAG` and `THECORE_RELEASE_CANDIDATE` (N, or empty). See `docs/agents/production-and-deploy.md`, "The image tag".
 
 ### `docker-deploy.sh`
 Multi-customer, multi-provider deployment via SSH:
@@ -181,6 +185,7 @@ Multi-customer, multi-provider deployment via SSH:
 - Each `*.env` file in a provider dir = one customer deployment.
 - Optionally reads `vendor/deploytargets/PROVIDER/image` to build a custom `IMAGE_TAG_BACKEND`.
 - Connects via SSH, rsyncs `docker-compose.yml` + `docker-compose.net.yml` + `installation-secrets.sh` + `memory-budget.sh`, exports the host's `secrets.env` (ADR 0004), warns if the memory limits exceed the host's memory (ADR 0011), runs `docker compose up -d`.
+- Set `THECORE_IMAGE_TAG` to deploy the image of that tag instead of the version's (`image-tag.sh`); the installation's older release candidates then leave the host.
 - Set `$TARGETENV` to target non-production environments.
 - Set `DRY_RUN=1` to print all SSH and rsync commands without executing them (useful for verifying deploy logic in CI preview or locally).
 
@@ -257,6 +262,7 @@ Three services; PostgreSQL is the only state service (no Redis since stage 2 of 
 | `COMPOSE_PROJECT_NAME` | Volume namespacing |
 | `BE_SUBDOMAIN`, `FE_SUBDOMAIN`, `BASE_DOMAIN` | Domain config |
 | `IMAGE_TAG_BACKEND` | Docker image to deploy |
+| `THECORE_RELEASE_CANDIDATE` | Set by `docker-deploy.sh`: N of an installed `X.Y.Z-rc.N`, else empty |
 
 `SECRET_KEY_BASE` does not belong in the installation's `.env` file: `docker-deploy.sh` takes it from the Docker host's `/root/persistence/${COMPOSE_PROJECT_NAME}/secrets.env`, which `installation-secrets.sh` creates on the first deploy by adopting the key in use (the env file's, else the running backend's, else a new one). Set `SECRET_KEY_BASE_ROTATION=<token>` in the `.env` file to rotate it: the old key stays valid for JWTs as `SECRET_KEY_BASE_PREVIOUS` for 60 minutes (model_driven_api >= 3.13.0). See `docs/adr/0004-secret-key-base-lives-on-the-docker-host.md`.
 

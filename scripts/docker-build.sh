@@ -37,10 +37,17 @@ for var in $(compgen -v | grep '^BUNDLE_'); do
   printf 'export %s=%q\n' "$var" "${!var}" >> "$BUNDLE_ENV_FILE"
 done
 
+# A release candidate's number, from app-compile.sh: a label of its own, next to the version (#142).
+LABELS=()
+if [ -n "${THECORE_RELEASE_CANDIDATE:-}" ]; then
+  LABELS=(--label "io.github.gabrieletassoni.thecore.release-candidate=$THECORE_RELEASE_CANDIDATE")
+fi
+
 DOCKER_BUILDKIT=1 docker build -f "$DOCKERFILE_LOCATION" --no-cache --pull --network=host -t "${IMAGE_TAG_BACKEND}" \
     --build-arg "CUSTOMBUILDDIR=$CDELTA" \
     --build-arg "CI_REGISTRY_IMAGE=${CI_REGISTRY_IMAGE}" \
     --build-arg "CI_COMMIT_TAG=$2" \
+    "${LABELS[@]}" \
     --secret id=bundle_env,src="$BUNDLE_ENV_FILE" .
 
 echo "Checking $IMAGE_TAG_BACKEND for forbidden paths"

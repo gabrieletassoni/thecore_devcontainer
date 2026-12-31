@@ -81,7 +81,8 @@ Each file under `test/` is a standalone bash suite; CI doesn't run them (except 
 - The `worker` runs Solid Queue (`bin/jobs`), never Sidekiq; its healthcheck reads this container's heartbeats in `solid_queue_processes` with the `pg` gem only (ADR 0008, `test/worker-jobs.sh`).
 - Puma's workers come from the container's own limits, worked out by `docker/puma-workers.sh` at every start: never `WEB_CONCURRENCY` in a compose `environment:`, no limits means one process (ADR 0011, `test/puma-workers.sh`, `test/deploy-limits.sh`).
 - The deploy stack has no `cache` and no `REDIS_URL`: PostgreSQL is its only state service (Solid Queue and Solid Cable live in the app's database; ADR 0009, `test/state-services.sh`).
-- `docker-deploy.sh` cleans up with `docker image prune -f` only, never a prune or removal of containers: a shared Docker host (Labs) has other installations' deploys in flight (#34, `test/deploy-image-prune.sh`).
+- `docker-deploy.sh` cleans up with `docker image prune -f` and, only when the pipeline gives the tag, `docker image rm` without `-f` of the same image's other `-rc.N` tags; never a forced removal, nor a prune or removal of containers: a shared Docker host (Labs) has other installations' deploys in flight (#34, #142, `test/deploy-image-prune.sh`, `test/image-tag.sh`).
+- The app image's tag comes only from `scripts/image-tag.sh`, for build and deploy alike: the pipeline's `THECORE_IMAGE_TAG` (`X.Y.Z-rc.N` or `X.Y.Z`, matching the version file), else the version file. The app inside always reports the version file's `X.Y.Z`; the rc number is a field of its own (#142, `docs/agents/production-and-deploy.md`, "The image tag").
 - All entrypoint steps (seed, asset clobber, asset precompile) run unconditionally on every start — seed tasks must be idempotent.
 - Entrypoints never print credentials: `DATABASE_URL` is logged with its password masked (`postgres://user:***@host/db`, `test/worker-jobs.sh` checks every `docker/*.sh`).
 

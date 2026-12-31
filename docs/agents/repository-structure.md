@@ -49,6 +49,7 @@ thecore_devcontainer/
 │   └── healthcheck-jobs.{sh,rb}  # Worker healthcheck on this container's Solid Queue heartbeats (ADR 0008)
 ├── scripts/                # Utility scripts copied into images at /usr/bin/
 │   ├── app-compile.sh      # Builds application Docker image
+│   ├── image-tag.sh        # The app image's tag, from the pipeline (THECORE_IMAGE_TAG) or the version file; sourced by app-compile.sh and docker-deploy.sh (#142)
 │   ├── docker-build.sh     # Docker build wrapper (default .dockerignore, forbidden-path check, image SBOM + scan)
 │   ├── image-forbidden-paths.sh # fails on vendor/external, vendor/submodules, .env* in an image
 │   ├── image-sbom.sh       # image SBOM (blocking) + Trivy scan (never blocking) of the pushed image (#26)

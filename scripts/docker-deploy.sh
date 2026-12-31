@@ -5,6 +5,13 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 echo "Getting current version"
 VERSION=$(tr -d '\n' < version)
 
+# The pipeline's THECORE_IMAGE_TAG (X.Y.Z-rc.N), else the version (#142)
+# shellcheck source=scripts/image-tag.sh
+. "$SCRIPT_DIR/image-tag.sh" "$VERSION"
+if [[ -n "$THECORE_RELEASE_CANDIDATE" ]]; then
+    echo "Deploying $IMAGE_TAG: release candidate $THECORE_RELEASE_CANDIDATE of version $VERSION"
+fi
+
 # Used to not have conflicting installations
 UUID=$(cat /proc/sys/kernel/random/uuid)
 TARGET_DIR="/tmp/installers/$UUID"
@@ -99,13 +106,21 @@ do
             echo "  - found $CUSTOMER doing the remote up thing on $DOCKER_HOST"
             if [[ -f "$PROVIDER"/image ]]
             then
-                IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend-$(head -c -1 "$PROVIDER"/image):$VERSION
+                IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend-$(head -c -1 "$PROVIDER"/image):$IMAGE_TAG
             else
-                IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend:$VERSION
+                IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend:$IMAGE_TAG
             fi
             export IMAGE_TAG_BACKEND
+            # With a tag given by the pipeline, the other release candidates of this image leave the
+            # host: tagged, the prune below never takes them. Without -f, Docker refuses an image
+            # that any container, Created ones included, still uses (issue #34).
+            REMOVE_OLD_CANDIDATES=""
+            if [[ -n "${THECORE_IMAGE_TAG:-}" ]]; then
+                REMOVE_OLD_CANDIDATES="docker image ls --format '{{.Repository}}:{{.Tag}}' ${IMAGE_TAG_BACKEND%:*} | grep -E -- '-rc\.[0-9]+\$' | grep -vxF '$IMAGE_TAG_BACKEND' | xargs -r -n 1 docker image rm || true"
+            fi
             remote_exec "$DOCKER_HOST_DOMAIN" "$DOCKER_HOST_PORT" "
                 export IMAGE_TAG_BACKEND=$IMAGE_TAG_BACKEND
+                export THECORE_RELEASE_CANDIDATE=$THECORE_RELEASE_CANDIDATE
                 export CUSTOMER_ENV_FILE=$CUSTOMER
                 cd $TARGET_DIR
                 SECRETS_FILE=\$(bash installation-secrets.sh $CUSTOMER) || exit 3
@@ -116,6 +131,7 @@ do
                 # Dangling images only: never containers. On a shared host another installation's
                 # overlapping deploy has Created containers waiting on its backend (issue #34).
                 docker image prune -f
+                $REMOVE_OLD_CANDIDATES
                 docker logout $CI_REGISTRY
                 rm -rf $TARGET_DIR"
             # Labs (TARGETENV=dev): the Initial administrator's password lives in GitLab (ADR 0010).
