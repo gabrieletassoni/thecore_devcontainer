@@ -38,7 +38,7 @@ check "it passes the App's two secrets by name, nothing else" \
 check "it gives the acceptance only what its jobs declare (contents read, issues write)" \
   [ "$(wf "$BUILD" 'jobs[callers[0]]["permissions"].sort.inspect')" = '[["contents", "read"], ["issues", "write"]]' ]
 check "the workflow itself grants only contents read" [ "$(wf "$BUILD" 'y["permissions"].to_json')" = '{"contents":"read"}' ]
-pushing='jobs.select { |_, j| j.to_s.match?(/bin\/build\b|bin\/push|docker push|docker-push|gh release create|build-push-action/) }.keys'
+pushing='jobs.select { |_, j| j.to_s.match?(/bin\/build\b|bin\/push|docker push|docker-push|image-release github-release|build-push-action/) }.keys'
 check "a job pushes the images" [ "$(wf "$BUILD" "$pushing.size")" -ge 1 ]
 check "every job that pushes or releases needs the acceptance" [ "$(wf "$BUILD" "$pushing.reject { |id| gated.(id) }.inspect")" = '[]' ]
 check "and none runs it anyway when the acceptance is not green (no always(), failure() or cancelled())" \
@@ -68,11 +68,15 @@ check "the night is red when the last candidate was never promoted, without hold
   [ "$(wf "$BUILD" 'id, j = jobs.find { |_, x| x.to_s.include?("image-release overdue") }; [j["if"], jobs.values.any? { |x| Array(x["needs"]).include?(id) }].to_json')" = "[\"github.event_name == 'schedule'\",false]" ]
 
 check "the build makes no GitHub Release and may write nothing in the repo: that is the promotion's" \
-  [ "$(wf "$BUILD" '[y.to_s.include?("gh release create"), jobs.values.map { |j| j.dig("permissions", "contents") }.include?("write")].to_json')" = '[false,false]' ]
+  [ "$(wf "$BUILD" '[y.to_s.include?("github-release"), jobs.values.map { |j| j.dig("permissions", "contents") }.include?("write")].to_json')" = '[false,false]' ]
 
 echo "=== the promotion ($PROMOTE) ==="
-check "it is started only on demand, with one digest" \
-  [ "$(wf "$PROMOTE" '[y["on"].keys, y["on"]["workflow_dispatch"]["inputs"].transform_values { |i| i["required"] }].to_json')" = '[["workflow_dispatch"],{"digest":true}]' ]
+check "it is started only on demand, with one digest; skipping GitLab's result is off unless asked for" \
+  [ "$(wf "$PROMOTE" '[y["on"].keys, y["on"]["workflow_dispatch"]["inputs"].transform_values { |i| i.slice("required", "type", "default") }].to_json')" \
+    = '[["workflow_dispatch"],{"digest":{"required":true,"type":"string"},"without_gitlab":{"required":false,"type":"boolean","default":false}}]' ]
+check "the promotion is told who started it, as GitHub knows it, and whether GitLab is skipped" \
+  [ "$(wf "$PROMOTE" 's = jobs.values[0]["steps"].find { |x| x["run"].to_s.include?("image-release promote") }; [s["env"].slice("STARTER", "WITHOUT_GITLAB"), s["run"].include?(%q(--starter "$STARTER" --without-gitlab "$WITHOUT_GITLAB"))].to_json')" \
+    = '[{"STARTER":"${{ github.event.sender.type }}","WITHOUT_GITLAB":"${{ inputs.without_gitlab }}"},true]' ]
 check "from release/3's own copy" [ "$(wf "$PROMOTE" 'jobs.values.map { |j| j["if"] }.uniq.to_json')" = "[\"github.ref == 'refs/heads/release/3'\"]" ]
 check "one at a time, none cut short" [ "$(wf "$PROMOTE" 'y["concurrency"].to_json')" = '{"group":"promote-images","cancel-in-progress":false}' ]
 check "its run is found by the digest" [ "$(wf "$PROMOTE" 'y["run-name"]')" = 'Promote ${{ inputs.digest }}' ]
@@ -80,7 +84,7 @@ check "the digest reaches no script as text" [ "$(wf "$PROMOTE" 'jobs.values.fla
 check "it may read the runs and write the GitHub Release, nothing more" \
   [ "$(wf "$PROMOTE" '[y["permissions"], *jobs.values.map { |j| j["permissions"] }].to_json')" = '[{"contents":"read"},{"actions":"read","contents":"write"}]' ]
 check "the tags move before the GitHub Release is made, and nothing is built" \
-  [ "$(wf "$PROMOTE" 's = jobs.values[0]["steps"].map(&:to_s); [s.index { |x| x.include?("image-release promote") } < s.index { |x| x.include?("gh release create") }, s.join.match?(/docker build|bin\/build/)].to_json')" = '[true,false]' ]
+  [ "$(wf "$PROMOTE" 's = jobs.values[0]["steps"].map(&:to_s); [s.index { |x| x.include?("image-release promote") } < s.index { |x| x.include?("image-release github-release") }, s.join.match?(/docker build|bin\/build/)].to_json')" = '[true,false]' ]
 
 check "Trivy scans what a promotion released, and is red on findings after each" \
   [ "$(wf .github/workflows/trivy.yml '[y["on"]["workflow_run"]["workflows"], jobs["scan"]["steps"].filter_map { |s| s["if"] }.uniq].to_json')" = "[[\"$(wf "$PROMOTE" 'y["name"]')\"],[\"github.event_name == 'workflow_run'\"]]" ]

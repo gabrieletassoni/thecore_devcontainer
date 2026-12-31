@@ -19,13 +19,19 @@
 #   bin/image-release untested --project GROUP/PROJECT --file FILE
 #       In GitLab's acceptance project, with glab: writes CANDIDATE_DIGEST=, the latest candidate's
 #       digest, empty when that project already has a "Candidate <digest>" pipeline.
-#   bin/image-release promote --digest sha256:… [--output FILE]
+#   bin/image-release promote --digest sha256:… --starter TYPE --without-gitlab true|false [--output FILE]
 #       Moves the release tags of the four images to the build whose dev image has that digest. Refuses
 #       (exit 1, no tag moved) a digest without a current record left by main.yml on release/3, and a
-#       build older than the one a release tag names, by its commit or by its date. --output gets
-#       version= and sha= lines.
+#       build older than the one a release tag names, by its commit or by its date. Refuses too when
+#       --starter, GitHub's type of who started the run, is not Bot (the automation, which starts it after
+#       a green acceptance on GitLab), unless --without-gitlab true says that result is skipped.
+#       --output gets version= and sha= lines.
+#   bin/image-release github-release --version V --sha SHA
+#       The GitHub Release of a promoted version, with its git tag, on that commit: created, or moved there
+#       when an earlier promotion of the same day made it.
 # Environment: DOCKERUSER (default gabrieletassoni); DOCKERHUB_USERNAME and DOCKERHUB_TOKEN to write;
-# GITHUB_REPOSITORY and GH_TOKEN (actions and contents: read) for promote.
+# GITHUB_REPOSITORY and GH_TOKEN for promote (actions and contents: read) and
+# github-release (contents: write).
 # Exit: 0 done, 1 refused or failed, 2 usage.
 
 require_relative "../image-release/release"
