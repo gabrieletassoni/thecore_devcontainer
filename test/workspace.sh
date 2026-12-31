@@ -120,6 +120,12 @@ done
 check "a glab feature is there, pinned by major" bash -c 'printf "%s\n" "$@" | grep -qE "/(glab|gitlab-cli):[0-9]+$"' _ "${FEATURES[@]}"
 ODOOLY=$(nocomments "$DCJ" | sed -nE 's/.*"toolsToInstall": *"odooly==([^",]*)".*/\1/p')
 check "Odooly is pinned to an exact version ($ODOOLY)" bash -c '[[ "$0" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]' "$ODOOLY"
+# one inotify watch per folder: without these a Workspace with many apps goes
+# over the host's limit and VS Code stops watching files (#140)
+WATCHER_EXCLUDE=$(nocomments "$DCJ" | sed -n '/"files.watcherExclude": *{/,/}/p')
+for g in '**/vendor/bundle/**' '**/tmp/**' '**/node_modules/**'; do
+  check "VS Code does not watch $g" grep -qF "\"$g\": true" <<< "$WATCHER_EXCLUDE"
+done
 check "the generated devcontainer-lock.json exists" [ -s "$LOCK" ]
 for f in "${FEATURES[@]}"; do
   check "feature $f is pinned by major and locked" bash -c '[[ "$0" =~ :[0-9]+$ ]] && grep -qF "\"$0\": {" "$1"' "$f" "$LOCK"

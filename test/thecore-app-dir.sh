@@ -69,6 +69,26 @@ for var in APPBIN BUNDLE_APP_CONFIG PS1; do
   else fail "$var hardcodes an app folder (or is missing): '$line'"; fi
 done
 
+# ── the prompt, drawn from Dockerfile.dev's own line ───────────────────────────
+# Written to a throwaway .bashrc as the image build does, then expanded as bash
+# does before every command.
+mkdir -p "$WORK/home" "$WORK/bin" "$WORK/with-version"
+ln -s "$PWD/scripts/thecore-linked-prompt.sh" "$WORK/bin/thecore-linked-prompt.sh"
+echo "3.2.1" > "$WORK/with-version/version"
+PS1_LINE=$(grep 'export PS1=' Dockerfile.dev | sed -E 's/^[[:space:]]*&& //; s/[[:space:]]*\\$//')
+HOME="$WORK/home" bash -c "$PS1_LINE"
+# $1: THECORE_APP_DIR. Prints the prompt and anything bash reports drawing it.
+prompt() {
+  (cd "$WORK" && PATH="$WORK/bin:$PATH" THECORE_APP_DIR="$1" \
+    bash -c '. "$0"; printf "%s" "${PS1@P}"' "$WORK/home/.bashrc" 2>&1) || true
+}
+out=$(prompt "$WORK/no-such-app")
+if [[ "$out" == *"►"* && "$out" != *"No such file"* ]]; then ok "the prompt reports no error without an app folder (a Workspace, #140)"
+else fail "the prompt reports an error without an app folder: '$out'"; fi
+out=$(prompt "$WORK/with-version")
+if [[ "$out" == *"3.2.1"* ]]; then ok "the prompt shows the app's version"
+else fail "the prompt does not show the app's version: '$out'"; fi
+
 # ── summary ───────────────────────────────────────────────────────────────────
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

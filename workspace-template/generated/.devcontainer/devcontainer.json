@@ -93,6 +93,15 @@
 					"Gemfile.base": "gemfile",
 					"Gemfile.workspace": "gemfile",
 					"Gemfile.lock": "gemfile"
+				},
+				// VS Code sets one inotify watch per folder, and the host's limit is
+				// per user, shared by every open Workspace: generated folders would
+				// use it up ("Unable to watch for file changes"). These add to VS
+				// Code's own defaults.
+				"files.watcherExclude": {
+					"**/vendor/bundle/**": true,
+					"**/tmp/**": true,
+					"**/node_modules/**": true
 				}
 			}
 		}
