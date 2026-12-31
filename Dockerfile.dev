@@ -85,8 +85,10 @@ USER vscode
 # for apps created from the thecore samples, /workspaces/project/backend for the
 # extension's scaffold. The prompt ends with `linked` inside an app that
 # `thecore-workspace link` put on local ATOMs (thecore-linked-prompt.sh, #89).
+# The version is read with cat, not `< file 2>/dev/null`: bash opens `<` first and
+# would report the file missing at every prompt of a Workspace (#140).
 RUN echo 'export THECORE_APP_DIR=$(thecore-app-dir.sh)' >> ~/.bashrc \
-    && echo 'export PS1="\e[32m\u\e[0m ► \e[96m\W\e[0m [\e[31m\$(git rev-parse --abbrev-ref HEAD 2>/dev/null)\e[0m:\e[33m\$(tr -d '\n' < \$THECORE_APP_DIR/version 2>/dev/null)\e[0m]\e[35m\$(thecore-linked-prompt.sh)\e[0m \$ "' >> ~/.bashrc \
+    && echo 'export PS1="\e[32m\u\e[0m ► \e[96m\W\e[0m [\e[31m\$(git rev-parse --abbrev-ref HEAD 2>/dev/null)\e[0m:\e[33m\$(cat \$THECORE_APP_DIR/version 2>/dev/null)\e[0m]\e[35m\$(thecore-linked-prompt.sh)\e[0m \$ "' >> ~/.bashrc \
     && echo 'export APPBIN=$THECORE_APP_DIR/bin' >> ~/.bashrc \
     && echo 'export COMPOSE_PROJECT_NAME=thecore_test' >> ~/.bashrc \
     && echo 'export CODEBIN=$(find $HOME/.vscode-server/bin/* -maxdepth 1 -mindepth 1 -name bin 2>/dev/null)' >> ~/.bashrc \
