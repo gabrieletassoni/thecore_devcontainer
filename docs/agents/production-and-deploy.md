@@ -19,6 +19,7 @@ Key environment variables required at runtime:
 - `COMPOSE_PROJECT_NAME` — Used for volume namespacing
 - `BE_SUBDOMAIN`, `FE_SUBDOMAIN`, `BASE_DOMAIN` — Domain configuration
 - `IMAGE_TAG_BACKEND` — Docker image to deploy
+- `THECORE_RELEASE_CANDIDATE` — set by `docker-deploy.sh`, never by hand: N when a release candidate `X.Y.Z-rc.N` is installed, else empty
 
 `SECRET_KEY_BASE` does not belong in the installation's `.env` file: `docker-deploy.sh` takes it from the Docker host's `/root/persistence/${COMPOSE_PROJECT_NAME}/secrets.env`, which `installation-secrets.sh` creates on the first deploy by adopting the key in use (the env file's, else the running backend's, else a new one). Set `SECRET_KEY_BASE_ROTATION=<token>` in the `.env` file to rotate it: the old key stays valid for JWTs as `SECRET_KEY_BASE_PREVIOUS` for 60 minutes (model_driven_api >= 3.13.0). See `docs/adr/0004-secret-key-base-lives-on-the-docker-host.md`.
 
@@ -51,14 +52,38 @@ It runs **one process**, with `WEB_CONCURRENCY` unset, when the result is 1 or l
 
 Before each `compose up`, `docker-deploy.sh` runs `memory-budget.sh` on the Docker host. It adds up the limits of the running stacks, of the one being deployed (counted once, with its new limits) and the reserve, and warns when they exceed the host's memory. It lists the containers without a limit as not counted, changes nothing and never stops the deploy.
 
+### The image tag (`THECORE_IMAGE_TAG`)
+
+`app-compile.sh` and `docker-deploy.sh` take the image's tag from the pipeline's variable `THECORE_IMAGE_TAG`, through the same `scripts/image-tag.sh` (#142; spec thecore#68):
+
+| `THECORE_IMAGE_TAG` | Image built or deployed | Recorded as rc |
+| --- | --- | --- |
+| unset or empty | `backend:<version file>`, as always | none |
+| `X.Y.Z-rc.N` | `backend:X.Y.Z-rc.N` | `N` |
+| `X.Y.Z` | `backend:X.Y.Z` | none |
+
+- A provider with an `image` file deploys `backend-<image>` instead of `backend`, with the same tag.
+- `X.Y.Z` must be the `version` file's and N starts from 1. Any other value stops both scripts with exit 5 before they touch Docker or a host.
+- Only the tag changes. The app inside always carries the `version` file's `X.Y.Z`, and the `CI_COMMIT_TAG` build arg stays that version.
+- The rc number is a field of its own. In the image it is the label `io.github.gabrieletassoni.thecore.release-candidate`, which a promotion by digest keeps: it says which rc a stable image was. In the deployment it is `THECORE_RELEASE_CANDIDATE` in `backend` and `worker`, which follows the installed tag, so it is empty once the stable tag is deployed. The deploy's log says it too, and `docker ps` shows the tag:
+
+  ```bash
+  docker image inspect --format '{{index .Config.Labels "io.github.gabrieletassoni.thecore.release-candidate"}}' IMAGE
+  docker compose -p COMPOSE_PROJECT_NAME exec backend printenv THECORE_RELEASE_CANDIDATE   # on the Docker host
+  ```
+- The image SBOM takes the tag's name: `sbom/image-backend-X.Y.Z-rc.N.cdx.json`.
+
+Tested by `test/image-tag.sh`.
+
 ### Deployment Script (`scripts/docker-deploy.sh`)
 
 This script handles multi-customer, multi-provider deployments:
 - Reads deploy targets from `vendor/deploytargets/PROVIDER/`
 - Each provider directory can have `docker_host` (production) or `docker_TARGETENV_host` (staging, etc.)
 - Each `*.env` file in a provider directory represents one customer deployment
-- Connects via SSH (`remote_exec`) and rsyncs (`remote_rsync`) compose files, `installation-secrets.sh` and `memory-budget.sh`, exports the host's `secrets.env` (ADR 0004), then runs `docker compose up -d` with `CUSTOMER_ENV_FILE` set to that customer's `.env` (passed to the containers, see Production Services above)
+- Connects via SSH (`remote_exec`) and rsyncs (`remote_rsync`) compose files, `installation-secrets.sh`, `memory-budget.sh` and `remove-superseded-rcs.sh`, exports the host's `secrets.env` (ADR 0004), then runs `docker compose up -d` with `CUSTOMER_ENV_FILE` set to that customer's `.env` (passed to the containers, see Production Services above)
 - After each customer's `compose up` it reclaims disk with `docker image prune -f`: dangling images only, never containers. Several installations share a Docker host (Labs gets every `TARGETENV=dev` deploy), and an overlapping deploy's `worker`/`proxy` sit in Created while its backend turns healthy: the former `docker system prune -f` deleted them (`service "worker" has no container to start`, issue #34). Never prune containers here; tested by `test/deploy-image-prune.sh`
+- When `THECORE_IMAGE_TAG` is set, it then runs `docker/remove-superseded-rcs.sh` on the Docker host: a dangling-only prune would keep every `X.Y.Z-rc.N` for ever, because they are tagged. It removes only the same image's rcs older than the installed tag (a stable `X.Y.Z` supersedes all its rcs) that no container names, in any state, and never with `-f`: an overlapping deploy may have just pulled a newer one. Stable tags and other images stay, and it never fails the deploy (`test/image-tag.sh`)
 - Set `TARGETENV` environment variable to target non-production environments
 - With `TARGETENV=dev` (Labs), after each customer's `compose up` it runs `labs-admin-credentials.sh`: the Initial administrator's password lives in the GitLab group `installations/labs` as `LABS_ADMIN_PASSWORD_<COMPOSE_PROJECT_NAME>`, created with a new password when missing (never rotated while it exists). Needs `LABS_CREDENTIALS_TOKEN` (a group access token of `installations/labs`); without it the Labs deploy exits 4 before deploying any customer, and a failure of the step itself also exits 4. See `docs/adr/0010-labs-admin-passwords-in-gitlab-variables.md`
 - Set `DRY_RUN=1` to print all SSH and rsync commands without executing (useful for CI previews or local verification)

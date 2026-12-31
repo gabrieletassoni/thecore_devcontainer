@@ -44,11 +44,13 @@ thecore_devcontainer/
 │   ├── entrypoint.sh       # Rails startup: db:create, migrate, [seed]*, [assets]*, server
 │   ├── puma-workers.sh     # Puma workers and pool from the container's limits (ADR 0011), sourced by entrypoint.sh
 │   ├── memory-budget.sh    # Warns when the limits exceed the host's memory, run by docker-deploy.sh
+│   ├── remove-superseded-rcs.sh  # Removes the rcs the installed tag supersedes from the Docker host, run by docker-deploy.sh (#142)
 │   ├── entrypoint-jobs.sh  # Worker startup: exec bundle exec bin/jobs (Solid Queue)
 │   ├── entrypoint-sidekiq.sh  # Old name, execs entrypoint-jobs.sh (hand-written installer composes)
 │   └── healthcheck-jobs.{sh,rb}  # Worker healthcheck on this container's Solid Queue heartbeats (ADR 0008)
 ├── scripts/                # Utility scripts copied into images at /usr/bin/
 │   ├── app-compile.sh      # Builds application Docker image
+│   ├── image-tag.sh        # The app image's tag, from the pipeline (THECORE_IMAGE_TAG) or the version file; sourced by app-compile.sh and docker-deploy.sh (#142)
 │   ├── docker-build.sh     # Docker build wrapper (default .dockerignore, forbidden-path check, image SBOM + scan)
 │   ├── image-forbidden-paths.sh # fails on vendor/external, vendor/submodules, .env* in an image
 │   ├── image-sbom.sh       # image SBOM (blocking) + Trivy scan (never blocking) of the pushed image (#26)

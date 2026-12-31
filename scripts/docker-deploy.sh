@@ -5,6 +5,13 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 echo "Getting current version"
 VERSION=$(tr -d '\n' < version)
 
+# The pipeline's THECORE_IMAGE_TAG (X.Y.Z-rc.N), else the version (#142)
+# shellcheck source=scripts/image-tag.sh
+. "$SCRIPT_DIR/image-tag.sh" "$VERSION"
+if [[ -n "$THECORE_RELEASE_CANDIDATE" ]]; then
+    echo "Deploying $IMAGE_TAG: release candidate $THECORE_RELEASE_CANDIDATE of version $VERSION"
+fi
+
 # Used to not have conflicting installations
 UUID=$(cat /proc/sys/kernel/random/uuid)
 TARGET_DIR="/tmp/installers/$UUID"
@@ -92,6 +99,7 @@ do
             /etc/thecore/docker/docker-compose.net.yml \
             /etc/thecore/docker/installation-secrets.sh \
             /etc/thecore/docker/memory-budget.sh \
+            /etc/thecore/docker/remove-superseded-rcs.sh \
             "$PROVIDER" \
             "${DOCKER_HOST_DOMAIN}:$TARGET_DIR"
         for CUSTOMER in "$PROVIDER"/*.env
@@ -99,13 +107,14 @@ do
             echo "  - found $CUSTOMER doing the remote up thing on $DOCKER_HOST"
             if [[ -f "$PROVIDER"/image ]]
             then
-                IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend-$(head -c -1 "$PROVIDER"/image):$VERSION
+                IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend-$(head -c -1 "$PROVIDER"/image):$IMAGE_TAG
             else
-                IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend:$VERSION
+                IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend:$IMAGE_TAG
             fi
             export IMAGE_TAG_BACKEND
             remote_exec "$DOCKER_HOST_DOMAIN" "$DOCKER_HOST_PORT" "
                 export IMAGE_TAG_BACKEND=$IMAGE_TAG_BACKEND
+                export THECORE_RELEASE_CANDIDATE=$THECORE_RELEASE_CANDIDATE
                 export CUSTOMER_ENV_FILE=$CUSTOMER
                 cd $TARGET_DIR
                 SECRETS_FILE=\$(bash installation-secrets.sh $CUSTOMER) || exit 3
@@ -116,6 +125,8 @@ do
                 # Dangling images only: never containers. On a shared host another installation's
                 # overlapping deploy has Created containers waiting on its backend (issue #34).
                 docker image prune -f
+                # A tag given by the pipeline: the release candidates it supersedes leave the host (#142)
+                if [ -n '${THECORE_IMAGE_TAG:-}' ]; then bash remove-superseded-rcs.sh $IMAGE_TAG_BACKEND; fi
                 docker logout $CI_REGISTRY
                 rm -rf $TARGET_DIR"
             # Labs (TARGETENV=dev): the Initial administrator's password lives in GitLab (ADR 0010).
