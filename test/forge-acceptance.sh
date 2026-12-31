@@ -302,8 +302,8 @@ check "the search is the poll schedule's only job, the nightly schedule never ru
 check "it hands the digest, and nothing else, to a pipeline of its own" \
   [ "$(gl_key candidate-acceptance variables) $(gl_key candidate-acceptance inherit) $(gl_key candidate-acceptance trigger)" \
     = '{"ACCEPTANCE_DIGEST":"$CANDIDATE_DIGEST"} {"variables":false} {"include":[{"local":".gitlab-ci.yml"}]}' ]
-check "there is a promote stage between the acceptance and the report, which then names a refused promotion too" \
-  [ "$(gl_key "" stages)" = '["candidate","acceptance","promote","report"]' ]
+check "after the acceptance comes its record, then the promotion, then the report, which names a refused promotion too" \
+  [ "$(gl_key "" stages)" = '["candidate","acceptance","passed","promote","report"]' ]
 check "the report runs in the released image, never the candidate's: a broken candidate must still be reported" \
   [ "$(gl_key forge-acceptance-report image)" = '"gabrieletassoni/vscode-devcontainers-thecore:3"' ]
 # pipeline NAME=VALUE...: the jobs GitLab puts in a pipeline with those variables, each with its `when`, by
@@ -328,10 +328,24 @@ runs "the nightly schedule runs the acceptance and its report" "$full" CI_PIPELI
 runs "so does a person" "$full" CI_PIPELINE_SOURCE=web
 runs "the poll schedule only searches: it never runs the acceptance itself" "candidate:on_success candidate-acceptance:on_success" \
   CI_PIPELINE_SOURCE=schedule ACCEPTANCE_CANDIDATES=poll
-runs "a candidate's pipeline runs the acceptance and its report" "$full" CI_PIPELINE_SOURCE=parent_pipeline ACCEPTANCE_DIGEST=sha256:12ab
-runs "also when the poll's variable reaches it" "$full" CI_PIPELINE_SOURCE=parent_pipeline ACCEPTANCE_DIGEST=sha256:12ab ACCEPTANCE_CANDIDATES=poll
+passed="forge-acceptance:on_success candidate-passed:on_success forge-acceptance-report:on_failure"
+runs "a candidate's pipeline runs the acceptance, records it when green, and reports" "$passed" CI_PIPELINE_SOURCE=parent_pipeline ACCEPTANCE_DIGEST=sha256:12ab
+runs "also when the poll's variable reaches it" "$passed" CI_PIPELINE_SOURCE=parent_pipeline ACCEPTANCE_DIGEST=sha256:12ab ACCEPTANCE_CANDIDATES=poll
 runs "with no candidate it only says so" "no-candidate:on_success" CI_PIPELINE_SOURCE=parent_pipeline ACCEPTANCE_DIGEST=
 runs "a push starts nothing" none CI_PIPELINE_SOURCE=push
+# curl as the record's job calls it: its arguments, and the file it uploads.
+mkdir -p "$WORK/curl-bin"
+printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "%s/curl-args"\nexit "${CURL_RC:-0}"\n' "$WORK" > "$WORK/curl-bin/curl"; chmod +x "$WORK/curl-bin/curl"
+passed_job() { PATH="$WORK/curl-bin:$PATH" CI_JOB_TOKEN=job-token CI_API_V4_URL=https://forge.example.test/api/v4 CI_PROJECT_ID=9 \
+  ACCEPTANCE_DIGEST=sha256:12ab ci candidate-passed script; }
+rc=0; out=$(passed_job) || rc=$?
+check "the record is a package of the acceptance project named after the digest (rc $rc: $out)" \
+  [ "$rc $(tail -1 "$WORK/curl-args")" = "0 https://forge.example.test/api/v4/projects/9/packages/generic/candidate-passed/12ab/passed" ]
+check "written with the job's own token, which the log does not show" \
+  bash -c 'grep -qx "JOB-TOKEN: job-token" "$0" && ! grep -q job-token <<< "$1"' "$WORK/curl-args" "$out"
+rc=0; CURL_RC=22 passed_job > /dev/null || rc=$?
+check "a record GitLab refuses is red, so nothing is promoted (rc $rc)" [ "$rc" != 0 ]
+check "it runs in the released image" [ "$(gl_key candidate-passed image)" = '"gabrieletassoni/vscode-devcontainers-thecore:3"' ]
 check "the search's script is valid shell" bash -n <(ci_script candidate script)
 
 gl_forge "$GREEN" "$GREEN"

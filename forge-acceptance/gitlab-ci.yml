@@ -11,7 +11,8 @@
 #   the nightly one          tests the released images (:3).
 #   the candidates' one      several times an hour, with the variable ACCEPTANCE_CANDIDATES=poll: looks for
 #                            a candidate build (:3-candidate) with no pipeline yet and tests it, by digest,
-#                            in a child pipeline named after it (#119). Green, the project's own job in the
+#                            in a child pipeline named after it (#119). Green, it leaves a record of that
+#                            (the package candidate-passed) and the project's own job in the
 #                            stage `promote` starts .github/workflows/promote.yml here with that digest
 #                            (ACCEPTANCE_DIGEST); red, or not promoted, the report job says so.
 # What the forge must hold:
@@ -54,6 +55,7 @@ workflow:
 stages:
   - candidate
   - acceptance
+  - passed
   - promote # the project's own job: where a promotion starts from is private to the forge
   - report
 
@@ -164,6 +166,26 @@ forge-acceptance:
     expire_in: 30 days
     paths:
       - acceptance-summary
+
+# The proof that this digest passed (#131): a generic package of the acceptance project, which only its own
+# jobs' tokens and its maintainers may write. What starts the promotion reads it and refuses a digest without
+# one. In the released image, like the report: it takes nothing from the candidate.
+candidate-passed:
+  stage: passed
+  image: gabrieletassoni/vscode-devcontainers-thecore:3
+  timeout: 10 minutes
+  retry: 2
+  cache: []
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "parent_pipeline" && $ACCEPTANCE_DIGEST
+  script:
+    - |
+      echo "$CI_PIPELINE_URL" > passed
+      curl --fail --silent --show-error --retry 3 --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file passed \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/candidate-passed/${ACCEPTANCE_DIGEST#sha256:}/passed"
+      echo "recorded: $ACCEPTANCE_DIGEST passed the acceptance"
 
 # Its own job, so it also reports an acceptance job that timed out, and in the released image: a
 # candidate too broken to run git or curl must still be reported.
