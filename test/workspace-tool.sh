@@ -1002,7 +1002,8 @@ DOCKERFILE
   {"name": "latest"}, {"name": "3"}, {"name": "$UP_LATEST"}, {"name": "4.2100.1.1"},
   {"name": "$UP_NEXT"}, {"name": "$UP_OLD"}, {"name": "2.2099.12.31"}]}
 JSON
-  TW_OPTS=(-v "$SOCK:$SOCK" --group-add "$(stat -c %g "$SOCK")"
+  # -L: in a devcontainer the socket is a link, whose own group is not the socket's (#138)
+  TW_OPTS=(-v "$SOCK:$SOCK" --group-add "$(stat -Lc %g "$SOCK")"
     -e THECORE_WORKSPACE_DEV_IMAGE="$UP_REPO" -e THECORE_WORKSPACE_TAGS_URL="$WORK/tags.json")
 
   DEV_SAVED=$DEV; DEV=$UP_DEV
