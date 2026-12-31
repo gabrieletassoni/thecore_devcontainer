@@ -1,5 +1,5 @@
 #!/bin/bash
-# The app image's tag (#142), sourced by app-compile.sh and docker-deploy.sh, so that build and
+# The app image's tag (#142), only sourced (hence no -e of its own), by app-compile.sh and docker-deploy.sh, so that build and
 # deploy always agree.
 #
 #   . image-tag.sh VERSION    VERSION is the version file's content

@@ -23,6 +23,8 @@ Build order is always: **runtime → common → dev → deploy**. Both bases nam
 
 **Candidate**: a build of the four images that `main.yml` pushed under `:3-candidate` and `:3-candidate-<run id>-<attempt>` only, named by the digest of its dev image, kept 14 days.
 
+**Release candidate (rc)**: a version of a host app offered to the testers, image tag `X.Y.Z-rc.N`; the app inside reports `X.Y.Z` (#142, spec thecore#68). Nothing to do with a **candidate**, which is a build of this repository's images.
+
 **Promotion**: moving the release tags (`:3`, `:latest`, `:3.YEAR.MONTH.DAY`) of the four images to a candidate that passed the forge acceptance on GitLab, at the same digests; the only way an image is released (`promote.yml`, #119).
 
 **Workspace guide**: the complete, AI-free entry point for working in a Workspace (spec #77): plain English Markdown in `workspace-guide/` (index, task folders `start/`, `daily-work/`, `creating/`, `releasing/`, `maintaining/`, the rule pages in `rules/`, one **by-hand page** per skill flow in `by-hand/`, the command **reference** generated from the command source, the **annexes** in `annexes/` on preparing a machine: Docker in WSL, SSH keys, several GitHub accounts, the VS Code extension by hand), rendered into each Workspace's `docs/guide/`. The generated `CLAUDE.md` imports only its rule pages.
@@ -70,6 +72,7 @@ thecore_devcontainer/
 │   └── increment_version.sh
 ├── scripts/                   # Copied into images at /usr/bin/
 │   ├── app-compile.sh         # Builds application Docker image from within dev env
+│   ├── image-tag.sh           # The app image's tag: the pipeline's THECORE_IMAGE_TAG or the version file (sourced)
 │   ├── docker-build.sh        # Docker build + push wrapper (used in CI pipelines)
 │   ├── image-forbidden-paths.sh # fails on vendor/external, vendor/submodules, .env* in an image
 │   ├── image-sbom.sh          # image SBOM (blocking) + Trivy scan (never blocking) of the pushed image
@@ -83,6 +86,7 @@ thecore_devcontainer/
 │   ├── entrypoint.sh          # Rails startup: db:create, migrate, [seed if SEED_ON_START=true], [assets unless compiled], server
 │   ├── puma-workers.sh        # Puma workers and pool from the container's limits, sourced by entrypoint.sh (ADR 0011)
 │   ├── installation-secrets.sh  # SECRET_KEY_BASE in the host's secrets.env, run by docker-deploy.sh (ADR 0004)
+│   ├── remove-superseded-rcs.sh  # Removes the rcs the installed tag supersedes from the Docker host, run by docker-deploy.sh (#142)
 │   ├── memory-budget.sh       # Warns when the limits exceed the host's memory, run by docker-deploy.sh (ADR 0011)
 │   ├── entrypoint-jobs.sh     # Worker startup: exec bundle exec bin/jobs (Solid Queue)
 │   ├── entrypoint-sidekiq.sh  # Old name, execs entrypoint-jobs.sh (hand-written installer composes)
@@ -184,8 +188,8 @@ Multi-customer, multi-provider deployment via SSH:
 - Each provider directory contains a `docker_host` file (production) or `docker_${TARGETENV}_host` (staging, etc.).
 - Each `*.env` file in a provider dir = one customer deployment.
 - Optionally reads `vendor/deploytargets/PROVIDER/image` to build a custom `IMAGE_TAG_BACKEND`.
-- Connects via SSH, rsyncs `docker-compose.yml` + `docker-compose.net.yml` + `installation-secrets.sh` + `memory-budget.sh`, exports the host's `secrets.env` (ADR 0004), warns if the memory limits exceed the host's memory (ADR 0011), runs `docker compose up -d`.
-- Set `THECORE_IMAGE_TAG` to deploy the image of that tag instead of the version's (`image-tag.sh`); the installation's older release candidates then leave the host.
+- Connects via SSH, rsyncs `docker-compose.yml` + `docker-compose.net.yml` + `installation-secrets.sh` + `memory-budget.sh` + `remove-superseded-rcs.sh`, exports the host's `secrets.env` (ADR 0004), warns if the memory limits exceed the host's memory (ADR 0011), runs `docker compose up -d`.
+- Set `THECORE_IMAGE_TAG` to deploy the image of that tag instead of the version's (`image-tag.sh`); the release candidates it supersedes then leave the host (`docker/remove-superseded-rcs.sh`).
 - Set `$TARGETENV` to target non-production environments.
 - Set `DRY_RUN=1` to print all SSH and rsync commands without executing them (useful for verifying deploy logic in CI preview or locally).
 

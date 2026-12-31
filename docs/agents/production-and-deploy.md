@@ -62,13 +62,14 @@ Before each `compose up`, `docker-deploy.sh` runs `memory-budget.sh` on the Dock
 | `X.Y.Z-rc.N` | `backend:X.Y.Z-rc.N` | `N` |
 | `X.Y.Z` | `backend:X.Y.Z` | none |
 
+- A provider with an `image` file deploys `backend-<image>` instead of `backend`, with the same tag.
 - `X.Y.Z` must be the `version` file's and N starts from 1. Any other value stops both scripts with exit 5 before they touch Docker or a host.
 - Only the tag changes. The app inside always carries the `version` file's `X.Y.Z`, and the `CI_COMMIT_TAG` build arg stays that version.
 - The rc number is a field of its own. In the image it is the label `io.github.gabrieletassoni.thecore.release-candidate`, which a promotion by digest keeps: it says which rc a stable image was. In the deployment it is `THECORE_RELEASE_CANDIDATE` in `backend` and `worker`, which follows the installed tag, so it is empty once the stable tag is deployed. The deploy's log says it too, and `docker ps` shows the tag:
 
   ```bash
   docker image inspect --format '{{index .Config.Labels "io.github.gabrieletassoni.thecore.release-candidate"}}' IMAGE
-  docker compose exec backend printenv THECORE_RELEASE_CANDIDATE
+  docker compose -p COMPOSE_PROJECT_NAME exec backend printenv THECORE_RELEASE_CANDIDATE   # on the Docker host
   ```
 - The image SBOM takes the tag's name: `sbom/image-backend-X.Y.Z-rc.N.cdx.json`.
 
@@ -80,9 +81,9 @@ This script handles multi-customer, multi-provider deployments:
 - Reads deploy targets from `vendor/deploytargets/PROVIDER/`
 - Each provider directory can have `docker_host` (production) or `docker_TARGETENV_host` (staging, etc.)
 - Each `*.env` file in a provider directory represents one customer deployment
-- Connects via SSH (`remote_exec`) and rsyncs (`remote_rsync`) compose files, `installation-secrets.sh` and `memory-budget.sh`, exports the host's `secrets.env` (ADR 0004), then runs `docker compose up -d` with `CUSTOMER_ENV_FILE` set to that customer's `.env` (passed to the containers, see Production Services above)
+- Connects via SSH (`remote_exec`) and rsyncs (`remote_rsync`) compose files, `installation-secrets.sh`, `memory-budget.sh` and `remove-superseded-rcs.sh`, exports the host's `secrets.env` (ADR 0004), then runs `docker compose up -d` with `CUSTOMER_ENV_FILE` set to that customer's `.env` (passed to the containers, see Production Services above)
 - After each customer's `compose up` it reclaims disk with `docker image prune -f`: dangling images only, never containers. Several installations share a Docker host (Labs gets every `TARGETENV=dev` deploy), and an overlapping deploy's `worker`/`proxy` sit in Created while its backend turns healthy: the former `docker system prune -f` deleted them (`service "worker" has no container to start`, issue #34). Never prune containers here; tested by `test/deploy-image-prune.sh`
-- When `THECORE_IMAGE_TAG` is set, it then removes the other `-rc.N` tags of the same image from the host, which a dangling-only prune would leave there for ever. It uses `docker image rm` without `-f`, so Docker keeps any image that a container still uses, in any state; stable tags and other images are never touched (`test/image-tag.sh`)
+- When `THECORE_IMAGE_TAG` is set, it then runs `docker/remove-superseded-rcs.sh` on the Docker host: a dangling-only prune would keep every `X.Y.Z-rc.N` for ever, because they are tagged. It removes only the same image's rcs older than the installed tag (a stable `X.Y.Z` supersedes all its rcs) that no container names, in any state, and never with `-f`: an overlapping deploy may have just pulled a newer one. Stable tags and other images stay, and it never fails the deploy (`test/image-tag.sh`)
 - Set `TARGETENV` environment variable to target non-production environments
 - With `TARGETENV=dev` (Labs), after each customer's `compose up` it runs `labs-admin-credentials.sh`: the Initial administrator's password lives in the GitLab group `installations/labs` as `LABS_ADMIN_PASSWORD_<COMPOSE_PROJECT_NAME>`, created with a new password when missing (never rotated while it exists). Needs `LABS_CREDENTIALS_TOKEN` (a group access token of `installations/labs`); without it the Labs deploy exits 4 before deploying any customer, and a failure of the step itself also exits 4. See `docs/adr/0010-labs-admin-passwords-in-gitlab-variables.md`
 - Set `DRY_RUN=1` to print all SSH and rsync commands without executing (useful for CI previews or local verification)

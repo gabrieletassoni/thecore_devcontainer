@@ -99,6 +99,7 @@ do
             /etc/thecore/docker/docker-compose.net.yml \
             /etc/thecore/docker/installation-secrets.sh \
             /etc/thecore/docker/memory-budget.sh \
+            /etc/thecore/docker/remove-superseded-rcs.sh \
             "$PROVIDER" \
             "${DOCKER_HOST_DOMAIN}:$TARGET_DIR"
         for CUSTOMER in "$PROVIDER"/*.env
@@ -111,13 +112,6 @@ do
                 IMAGE_TAG_BACKEND=${CI_REGISTRY_IMAGE}/backend:$IMAGE_TAG
             fi
             export IMAGE_TAG_BACKEND
-            # With a tag given by the pipeline, the other release candidates of this image leave the
-            # host: tagged, the prune below never takes them. Without -f, Docker refuses an image
-            # that any container, Created ones included, still uses (issue #34).
-            REMOVE_OLD_CANDIDATES=""
-            if [[ -n "${THECORE_IMAGE_TAG:-}" ]]; then
-                REMOVE_OLD_CANDIDATES="docker image ls --format '{{.Repository}}:{{.Tag}}' ${IMAGE_TAG_BACKEND%:*} | grep -E -- '-rc\.[0-9]+\$' | grep -vxF '$IMAGE_TAG_BACKEND' | xargs -r -n 1 docker image rm || true"
-            fi
             remote_exec "$DOCKER_HOST_DOMAIN" "$DOCKER_HOST_PORT" "
                 export IMAGE_TAG_BACKEND=$IMAGE_TAG_BACKEND
                 export THECORE_RELEASE_CANDIDATE=$THECORE_RELEASE_CANDIDATE
@@ -131,7 +125,8 @@ do
                 # Dangling images only: never containers. On a shared host another installation's
                 # overlapping deploy has Created containers waiting on its backend (issue #34).
                 docker image prune -f
-                $REMOVE_OLD_CANDIDATES
+                # A tag given by the pipeline: the release candidates it supersedes leave the host (#142)
+                if [ -n '${THECORE_IMAGE_TAG:-}' ]; then bash remove-superseded-rcs.sh $IMAGE_TAG_BACKEND; fi
                 docker logout $CI_REGISTRY
                 rm -rf $TARGET_DIR"
             # Labs (TARGETENV=dev): the Initial administrator's password lives in GitLab (ADR 0010).

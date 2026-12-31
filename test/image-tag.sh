@@ -20,8 +20,9 @@ trap 'rm -rf "$WORK"' EXIT
 IMAGE=reg.example/grp/app/backend
 DIGEST="sha256:89752e4ca018819124905ecbc6990f385c0e2aab3b7cf7ccb104d7ad3fc5ab5b"
 
-# Fake docker. `image rm` behaves as Docker 29's: without -f it refuses an image whose container
-# exists, in any state (IN_USE lists them).
+# Fake docker. IN_USE lists the images that have a container, in any state. `image rm` behaves as
+# Docker 29's: without -f it refuses them, but only for an image's last tag; one that has another tag
+# too (TWO_TAGS, a promoted rc) is untagged.
 mkdir -p "$WORK/bin" "$WORK/home"
 cat > "$WORK/bin/docker" <<'SH'
 #!/bin/bash
@@ -38,10 +39,11 @@ case "$1 ${2:-}" in
   "compose "*)
     printf 'image=%s rc=%s\n' "$IMAGE_TAG_BACKEND" "${THECORE_RELEASE_CANDIDATE-unset}" >> "$UP_LOG"
     echo "$IMAGE_TAG_BACKEND" >> "$HOST_IMAGES" ;;
-  "image ls") repo="${*: -1}"; grep "^$repo:" "$HOST_IMAGES" ;;
+  "ps -a") printf '%s\n' postgres:15-bookworm "${IN_USE:-}" ;;
+  "image ls") repo="${*: -1}"; sed -n "s|^$repo:||p" "$HOST_IMAGES" ;;
   "image rm")
     for image in "${@:3}"; do
-      if grep -qxF "$image" <<< "${IN_USE:-}"; then
+      if grep -qxF "$image" <<< "${IN_USE:-}" && ! grep -qxF "$image" <<< "${TWO_TAGS:-}"; then
         echo "Error response from daemon: conflict: unable to delete $image (must be forced)" >&2; exit 1
       fi
       grep -vxF "$image" "$HOST_IMAGES" > "$HOST_IMAGES.new"; mv "$HOST_IMAGES.new" "$HOST_IMAGES"
@@ -65,7 +67,7 @@ export REPO PATH="$WORK/bin:$PATH" HOME="$WORK/home" MOCK_DIGEST=$DIGEST PERSIST
   DOCKER_LOG="$WORK/docker.log" UP_LOG="$WORK/up.log" HOST_IMAGES="$WORK/host-images" \
   CI_REGISTRY=reg.example CI_REGISTRY_USER=ci CI_REGISTRY_PASSWORD=ci-secret CI_REGISTRY_IMAGE=${IMAGE%/backend} \
   ATOM_CI_TRIVY_IMAGE="aquasec/trivy:0.75.0@$DIGEST"
-unset THECORE_IMAGE_TAG THECORE_RELEASE_CANDIDATE TARGETENV DRY_RUN IN_USE
+unset THECORE_IMAGE_TAG THECORE_RELEASE_CANDIDATE TARGETENV DRY_RUN IN_USE TWO_TAGS
 
 # run <script> [VAR=value ...]: the script on a fresh app of version 1.2.3; sets APP, OUT and RC.
 run() {
@@ -117,7 +119,14 @@ echo "an rc another installation still uses"
 echo "$IMAGE:1.2.3-rc.1" > "$HOST_IMAGES"
 run docker-deploy.sh THECORE_IMAGE_TAG=1.2.3-rc.2 TARGETENV=test IN_USE="$IMAGE:1.2.3-rc.1"
 assert_eq "$RC $(xargs < "$HOST_IMAGES")" "0 $IMAGE:1.2.3-rc.1 $IMAGE:1.2.3-rc.2" "stays, and the deploy succeeds"
+run docker-deploy.sh THECORE_IMAGE_TAG=1.2.3-rc.2 TARGETENV=test IN_USE="$IMAGE:1.2.3-rc.1" TWO_TAGS="$IMAGE:1.2.3-rc.1"
+assert_contains "$(xargs < "$HOST_IMAGES")" "$IMAGE:1.2.3-rc.1" "keeps its tag too, when the image has another one"
 if grep -Eq '^image rm.* (-f|--force)' "$DOCKER_LOG"; then fail "an image is never removed by force"; else ok "an image is never removed by force"; fi
+
+echo "a newer rc, which another deploy may have just pulled"
+printf '%s\n' $IMAGE:1.2.3-rc.9 $IMAGE:1.2.3-rc.11 $IMAGE:1.2.4-rc.1 > "$HOST_IMAGES"
+run docker-deploy.sh THECORE_IMAGE_TAG=1.2.3-rc.10 TARGETENV=test
+assert_eq "$RC $(xargs < "$HOST_IMAGES")" "0 $IMAGE:1.2.3-rc.11 $IMAGE:1.2.4-rc.1 $IMAGE:1.2.3-rc.10" "stays: only older ones leave"
 
 echo "docker-deploy.sh with the stable tag"
 echo "$IMAGE:1.2.3-rc.2" > "$HOST_IMAGES"

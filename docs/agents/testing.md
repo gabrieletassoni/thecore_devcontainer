@@ -13,7 +13,7 @@ bash test/deploy-limits.sh         # optional mem_limit/cpus, backend and worker
 bash test/memory-budget.sh         # the host's memory check before compose up: fits, full, containers without a limit, failures never stop the deploy (docker mocked) (#62)
 bash test/puma-workers.sh          # Puma workers and pool worked out by the entrypoint, on faked cgroup files (#60)
 bash test/deploy-image-prune.sh    # docker-deploy.sh prunes only dangling images after each compose up, never containers of a concurrent deploy (#34)
-bash test/image-tag.sh             # THECORE_IMAGE_TAG: app-compile.sh pushes X.Y.Z-rc.N with the version unchanged inside, the rc number as a label and the SBOM under the rc's name; docker-deploy.sh installs it, says which rc, removes superseded rcs but none in use; without it, today's tags; a tag not matching the version file refused by both (docker, ssh and rsync mocked, the remote commands really run) (#142)
+bash test/image-tag.sh             # THECORE_IMAGE_TAG: app-compile.sh pushes X.Y.Z-rc.N with the version unchanged inside, the rc number as a label and the SBOM under the rc's name; docker-deploy.sh installs it, says which rc, removes superseded rcs but none in use or newer; without it, today's tags; a tag not matching the version file refused by both (docker, ssh and rsync mocked, the remote commands really run) (#142)
 bash test/installation-secrets.sh   # host secrets.env: adopt, rotate, expire (docker mocked)
 bash test/labs-admin-credentials.sh # Labs admin password in GitLab variables, docker-deploy.sh calls it on TARGETENV=dev only (curl and ssh mocked)
 bash test/version-pins.sh           # Ruby patch pinned in Dockerfile.common and, the same, in Dockerfile.runtime (slim); Rails >= 8.1.4.1, < 8.2 in Dockerfile.dev
