@@ -78,7 +78,12 @@ RUN export DEBIAN_FRONTEND=noninteractive \
 # producing a wall of "already initialized constant Gem::URI::*" warnings on
 # every `bundle` command in images built from this one. Pin to the current
 # stable release explicitly and bump it deliberately when upgrading.
+#
+# Ruby bundles the gem debug 1.9.2 (CVE-2026-162279, CVE-2026-162280), which no app lock selects, so
+# no bundle update can fix it. It is removed, not updated: an app that wants a debugger names it in
+# its Gemfile. --install-dir: a plain uninstall looks only in GEM_HOME, not where Ruby's own gems are.
 RUN gem update --system 4.0.20 \
+    && gem uninstall --install-dir "$(ruby -e 'print Gem.default_dir')" --all --executables --force debug \
     && rm -rf /root/.gem /usr/local/bundle/cache/*.gem
 
 ENV LC_ALL=en_US.UTF-8

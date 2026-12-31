@@ -46,8 +46,9 @@ RUN export DEBIAN_FRONTEND=noninteractive \
     # only licence data, read by SBOM and licence scanners (#28, test/debian-copyright-kept.sh).
 
 # The same RubyGems and Bundler as thecore-common, so the bundle built there runs here unchanged
-# (see Dockerfile.common for why they are pinned, never left to float).
+# (see Dockerfile.common for why they are pinned, never left to float, and why debug goes).
 RUN gem update --system 4.0.20 \
+    && gem uninstall --install-dir "$(ruby -e 'print Gem.default_dir')" --all --executables --force debug \
     && rm -rf /root/.gem /usr/local/bundle/cache/*.gem
 
 ENV LC_ALL=en_US.UTF-8

@@ -82,6 +82,15 @@ if [[ "$rv" == *"rubygems 4.0.20 bundler 4.0.20" ]]; then ok "RubyGems and Bundl
 pin=$(grep -m1 '^FROM ' Dockerfile.common | grep -oE 'ruby:[0-9.]+' | cut -d: -f2)
 if [[ "$rv" == "ruby $pin "* ]]; then ok "the Ruby is the pinned patch $pin"; else fail "Ruby is not $pin: $rv"; fi
 
+echo ""; echo "=== no debugger gem from Ruby itself ==="
+# Ruby bundles debug 1.9.2 (CVE-2026-162279, CVE-2026-162280): no app lock selects it, so only the
+# bases can drop it. Looked up as scanners do, by gemspec, wherever it is.
+for img in "$RUNTIME" "$COMMON" "$DEV" "$DEPLOY"; do
+  name=${img%%:*}; rc=0
+  found=$(in_image "$img" "find /usr/local /app /home -name 'debug-[0-9]*.gemspec' 2> /dev/null; ruby -e 'print :end'") || rc=$?
+  if [ "$rc" -eq 0 ] && [ "$found" = end ]; then ok "$name: no debug gem"; else fail "$name: debug gem ($rc): $found"; fi
+done
+
 echo ""; echo "=== the runtime base carries what a running app needs ==="
 # curl: the deploy compose's default backend healthcheck calls it (docker/docker-compose.yml).
 kept="iputils-ping poppler-utils imagemagick libvips42 smbclient ca-certificates curl locales
