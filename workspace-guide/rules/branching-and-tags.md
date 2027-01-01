@@ -10,9 +10,9 @@ Every repo of a Workspace (host apps, ATOMs, companions and the umbrella) follow
   - Parallel tickets each get their own worktree under the Workspace's `worktrees/` folder, so they progress side by side and land in the same release.
 - **No direct pushes to `release/N`,** version bumps included: they go through a merge request like any other change. You may merge your own once its pipeline is green. The one exception is the umbrella, where `thecore-workspace sync` pushes the submodule pointers.
 - **An ATOM is published when a new version reaches `release/N`.** When that pipeline is green, the ATOM CI line pushes the gem and creates the tag `X.Y.Z` itself. So merging a version bump into an ATOM's `release/N` **is** its release: do it only when you mean to release. Merging anything else runs tests and checks only.
-- **A host app is published from a tag.** Merging into its `release/N` publishes nothing: its image and its deploys start only from a version tag (see [Release channels](release-channels.md)).
+- **A host app is published from a tag.** Merging into its `release/N` publishes nothing: its image and its deploys start only from a version tag (see [Release channels](release-channels.md)). An app that has not moved to release candidates yet still publishes at the merge: [how to recognise it](../releasing/host-app-release.md#before-you-start-does-this-app-release-this-way).
 - **Who tags what.**
   - A gem's stable tag `X.Y.Z` is created by its own green pipeline, never by hand.
-  - A host app's pre-release tag `X.Y.Z-rc.N` is pushed on a green pipeline, with no further approval.
-  - A host app's stable tag `X.Y.Z` comes only from the promote job, started by a Maintainer of the forge group. That run is the human approval. Stable tags are protected.
+  - A host app's release candidate tag `X.Y.Z-rc.N` is created by a Maintainer on a commit of `release/N` whose pipeline is green, with no further approval.
+  - A host app's stable tag `X.Y.Z` comes only from the promotion, the job `atom-ci-promote` that a Maintainer starts once the testers' OK is on the release's ticket. That run is the human approval. Nobody creates a stable tag by hand, even where the forge would let them.
 - **The umbrella is not a release record.** It records submodule pointers, moved only by `thecore-workspace sync`. The release record is the tags and each host app's `Gemfile.lock`.

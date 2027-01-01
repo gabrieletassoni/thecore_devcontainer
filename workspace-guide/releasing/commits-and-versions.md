@@ -28,7 +28,7 @@ ISO 8601 instead.
 
 ## From commits to the next version
 
-List what is on `release/N` since the last stable version:
+List what is on `release/N` since the last stable release:
 
 ```bash
 git fetch origin --tags

@@ -186,7 +186,8 @@ check "CLAUDE.md's agent section: own MR merged on green and a clean /code-revie
 check "CLAUDE.md's agent section: never a stable host-app tag" grep -qi 'never create a stable host-app tag' "$WS/CLAUDE.md"
 check "CLAUDE.md gives the layout with a pointer to the guide" \
   bash -c 'grep -q "^apps/<host-app>/" "$0" && grep -q "docs/guide/" "$0"' "$WS/CLAUDE.md"
-for t in Workspace "Host app" ATOM Companion "Workspace guide"; do
+for t in Workspace "Host app" ATOM Companion "Workspace guide" \
+  "Release candidate (rc)" "Stable release" Promotion "Testers' OK" "Release evidence"; do
   check "GLOSSARY.md is seeded with the term $t" grep -q "^\*\*$t\*\*" "$WS/GLOSSARY.md"
 done
 

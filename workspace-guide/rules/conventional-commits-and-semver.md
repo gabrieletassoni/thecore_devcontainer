@@ -21,5 +21,5 @@ Every gem, image and host app follows [Semantic Versioning](https://semver.org/)
 
 - **MAJOR** is the Thecore major: it changes only with a new `release/N` line.
 - **MINOR** grows with new behaviour (`feat`), **PATCH** with fixes (`fix`) only.
-- Pre-releases use the forms of [Release channels](release-channels.md): `X.Y.Z-rc.N` for host apps, `N.0.0.pre.N` for the first gems of a new major.
+- Versions not yet stable use the forms of [Release channels](release-channels.md): `X.Y.Z-rc.N` for a host app's release candidates, `N.0.0.pre.N` for the first gems of a new major.
 - A host app pins its ATOMs `~> MAJOR.MINOR`, so a minor or patch release of an ATOM reaches it only through a deliberate `bundle update`.
