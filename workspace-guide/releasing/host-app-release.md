@@ -62,6 +62,15 @@ git show origin/release/N:.gitlab-ci.yml | grep host-release.yml
 
 If you are not sure between the second and the third, open the log of the job `atom-ci-conformance` in the last pipeline of `release/N`: it lists the jobs with which the app releases on its own.
 
+### Before the first candidate of an app
+
+*Who: a Maintainer, once per app.* In GitLab, open **Settings > Repository** and check:
+
+- **Protected tags:** `*` and `*-rc.*` are both there, and only Maintainers are allowed to create them;
+- **Protected branches:** for `release/N`, "Allowed to push and merge" is **No one**.
+
+Do it **before you create the tag**. GitLab gives the key of the test server and the promotion's token only to protected tags, and it decides so when the pipeline starts: for a candidate created earlier, protecting the tags and retrying is not enough, and you need the next one.
+
 ## 1. Prepare the version
 
 *Who: a developer.*
@@ -273,9 +282,10 @@ Two cases have no red job at all:
 | `The deploy failed` | the test server could not be reached, or the app did not start there. The reason is above that line | fix the server (network, disk space), then retry the job. If the app itself does not start, fix it, next candidate |
 | `is superseded by` | a newer candidate of this version exists, and the testers keep that one | nothing: go on with the newer one |
 | `has ... <installation>.env files: a target has one` | a folder in `vendor/deploytargets/` has no `.env` file, or more than one | give each installation its own folder with one `.env`, or turn that target off by renaming its `docker_dev_host` to `docker_dev_host.disabled`. Merge, next candidate |
-| `The tags of this project could not be read` | GitLab did not answer | retry the job |
+| `LABS_CREDENTIALS_TOKEN is not set`, or the test server refuses the key | the candidate was created when the tags were not protected, or the group's variable is missing | [check the protections](#before-the-first-candidate-of-an-app), then create the next candidate: a retry would fail again. If they were already right, ask an Owner of the GitLab group to check the variable |
+| `The tags of this project could not be read` | usually, GitLab did not answer | retry the job. If it says the same again, the fault is not a passing one: open an issue on [the CI line](https://github.com/gabrieletassoni/thecore/issues) with the log, and retry when it is fixed |
 
-Until this job is green the candidate can't be promoted.
+Until this job is green the candidate can't be promoted: GitLab shows `atom-ci-promote` as skipped, and nobody can start it.
 
 ### The promotion: `atom-ci-promote`
 
