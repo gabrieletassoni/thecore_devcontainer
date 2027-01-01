@@ -62,6 +62,15 @@ git show origin/release/N:.gitlab-ci.yml | grep host-release.yml
 
 If you are not sure between the second and the third, open the log of the job `atom-ci-conformance` in the last pipeline of `release/N`: it lists the jobs with which the app releases on its own.
 
+### Before the first candidate of an app
+
+*Who: a Maintainer, once per app.* In GitLab, open **Settings > Repository** and check these two, and add or correct what is missing:
+
+- **Protected tags:** `*` and `*-rc.*` are both there, and "Allowed to create" is **Maintainers**. An app made by `thecore-workspace add-app --new` has the rule `*.*.*` instead: add these two;
+- **Protected branches:** for `release/N`, "Allowed to push and merge" is **No one**.
+
+Do it **before you create the tag**. GitLab gives the key of the test server and the promotion's token only to protected tags, and it decides so when the pipeline starts: for a candidate created earlier, protecting the tags and retrying is not enough, and you need the [next one](#4-the-testers-try-it).
+
 ## 1. Prepare the version
 
 *Who: a developer.*
@@ -224,7 +233,7 @@ Some apps are also installed on a production server directly from GitLab. You ca
 
 Open the red job and read the end of its log: it says what is wrong and what to do. This table says the same with more context. Two things are always true:
 
-- **Retry or next candidate?** When the cause is outside the code (network, server, GitLab), retry the same job: no new tag is needed. When the code must change, merge the fix and create the next candidate.
+- **Retry or next candidate?** When the cause is outside the code (network, server, GitLab), retry the same job: no new tag is needed. The one exception is a candidate created [before its tags were protected](#before-the-first-candidate-of-an-app). When the code must change, merge the fix and create the next candidate.
 - **Nothing reaches a customer** from a red pipeline.
 
 ### The tag: `atom-ci-release-tag`
@@ -270,12 +279,13 @@ Two cases have no red job at all:
 
 | The log says | What happened | Do this |
 | --- | --- | --- |
+| `LABS_CREDENTIALS_TOKEN is not set`, even if `The deploy failed` and "retry this job" follow | the candidate was created before the tags were protected, or the group's variable is missing | [check the protections](#before-the-first-candidate-of-an-app). If they were missing, add them and create the next candidate. If they were there, ask an Owner of the GitLab group to set the variable, then retry the job |
 | `The deploy failed` | the test server could not be reached, or the app did not start there. The reason is above that line | fix the server (network, disk space), then retry the job. If the app itself does not start, fix it, next candidate |
 | `is superseded by` | a newer candidate of this version exists, and the testers keep that one | nothing: go on with the newer one |
 | `has ... <installation>.env files: a target has one` | a folder in `vendor/deploytargets/` has no `.env` file, or more than one | give each installation its own folder with one `.env`, or turn that target off by renaming its `docker_dev_host` to `docker_dev_host.disabled`. Merge, next candidate |
-| `The tags of this project could not be read` | GitLab did not answer | retry the job |
+| `The tags of this project could not be read` | usually, GitLab did not answer | retry the job. If it says the same again, the fault is not a passing one: open an issue on [the CI line](https://github.com/gabrieletassoni/thecore/issues) with the error, without the names of your apps and servers because it is public, and retry when it is fixed |
 
-Until this job is green the candidate can't be promoted.
+Until this job is green the candidate can't be promoted: GitLab shows `atom-ci-promote` as skipped, and answers "Unplayable Job" to whoever starts it.
 
 ### The promotion: `atom-ci-promote`
 
@@ -295,7 +305,7 @@ A refusal changes nothing. To start the job again, use **Retry job with modified
 | `the evidence is not complete` | part of the release evidence is missing | create the next candidate, have it tested |
 | `already exists with another digest`, or a file `with other content` | something is already published as `X.Y.Z`, for example by a promotion that stopped halfway before a newer candidate was made | nothing is overwritten: release a new version, from step 1 |
 | `was released with the image ..., and the registry now has` another | someone changed the image of a stable release | find out who. To give customers a good image, release a new version |
-| `ATOM_CI_PROMOTION_TOKEN is not set`, or `GitLab refused the promotion token` | the group's token is missing, expired or revoked, or the tags are not protected | ask an Owner of the GitLab group to do what the log says, then start the job again |
+| `ATOM_CI_PROMOTION_TOKEN is not set`, or `GitLab refused the promotion token` | the group's token is missing, expired or revoked, or the candidate was created before the tags were protected | ask an Owner of the GitLab group to do what the log says, then start the job again. If the tags were not protected, [protect them](#before-the-first-candidate-of-an-app) and create the next candidate |
 | `because the job stopped` | GitLab or its registry did not answer | start the job again: it goes on from where it stopped |
 
 ### Other jobs that point here
