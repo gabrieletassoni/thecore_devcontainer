@@ -12,6 +12,9 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The dev image's shell exports it (thecore_test), and it wins over the compose file's `name:`: run from
+# a Workspace's terminal, app and db would start in a project that is not this suite's.
+unset COMPOSE_PROJECT_NAME
 REPO=$(pwd)
 
 PASS=0; FAIL=0
@@ -38,14 +41,10 @@ FAKE_HOME=$WORK/home
 TAGS=()
 REAL_HOME=$HOME
 cleanup() {
-  local projects p
-  projects=$("${DOCKER[@]}" ps -a --filter "label=devcontainer.local_folder=$WS" \
-    --format '{{.Label "com.docker.compose.project"}}' 2> /dev/null | sort -u)
-  for p in $projects; do
-    "${DOCKER[@]}" compose -p "$p" down -v --remove-orphans > /dev/null 2>&1 || true
-    "${DOCKER[@]}" images --format '{{.Repository}}:{{.Tag}}' | grep -E "^(vsc-)?$p[-_]" \
-      | xargs -r "${DOCKER[@]}" rmi -f > /dev/null 2>&1 || true
-  done
+  # this suite's own project and no other: `down -v` deletes volumes
+  "${DOCKER[@]}" compose -p "$NAME" down -v --remove-orphans > /dev/null 2>&1 || true
+  "${DOCKER[@]}" images --format '{{.Repository}}:{{.Tag}}' | grep -E "^(vsc-)?$NAME[-_]" \
+    | xargs -r "${DOCKER[@]}" rmi -f > /dev/null 2>&1 || true
   for t in "${TAGS[@]}"; do "${DOCKER[@]}" rmi -f "$t" > /dev/null 2>&1 || true; done
   # files the container created are the host user's: plain rm works
   rm -rf "$WORK" 2> /dev/null || true
@@ -238,6 +237,10 @@ run_dc() {
 rc=0; run_dc up --frozen-lockfile --workspace-folder "$WS" > "$WORK/up.log" 2>&1 || rc=$?
 check "devcontainer up succeeds (rc $rc: $(tail -5 "$WORK/up.log" | tr '\n' ' '))" [ "$rc" -eq 0 ]
 if [ "$rc" -ne 0 ]; then finish; exit 1; fi
+# Every check below finds the containers by this name: with another one they would all mislead.
+project=$("${DOCKER[@]}" ps --filter "label=devcontainer.local_folder=$WS" --format '{{.Label "com.docker.compose.project"}}')
+check "the containers are in the Workspace's own compose project ($project)" [ "$project" = "$NAME" ]
+if [ "$project" != "$NAME" ]; then finish; exit 1; fi
 
 inside() { run_dc exec --workspace-folder "$WS" bash -c "$1" 2> /dev/null; }
 check "the user is the host user ($(inside whoami))" [ "$(inside whoami)" = "$(id -un)" ]
