@@ -23,9 +23,17 @@ Build order is always: **runtime → common → dev → deploy**. Both bases nam
 
 **Candidate**: a build of the four images that `main.yml` pushed under `:3-candidate` and `:3-candidate-<run id>-<attempt>` only, named by the digest of its dev image, kept 14 days.
 
-**Release candidate (rc)**: a version of a host app offered to the testers, image tag `X.Y.Z-rc.N`; the app inside reports `X.Y.Z` (#142, spec thecore#68). Nothing to do with a **candidate**, which is a build of this repository's images.
+**Release candidate (rc)**: a version of a host app offered to the testers, named by its tag `X.Y.Z-rc.N`, the image's too; the app inside reports `X.Y.Z` (#142, spec thecore#68). It reaches the test server only, never a customer. Nothing to do with a **candidate**, which is a build of this repository's images.
 
-**Promotion**: moving the release tags (`:3`, `:latest`, `:3.YEAR.MONTH.DAY`) of the four images to a candidate that passed the forge acceptance on GitLab, at the same digests; the only way an image is released (`promote.yml`, #119).
+**Stable release**: the version `X.Y.Z` of a host app that customers may receive, always a release candidate that the testers accepted.
+
+**Testers' OK**: the testers' written acceptance, on the release's ticket, of one exact release candidate. An OK for `rc.1` says nothing about `rc.2`.
+
+**Release evidence**: the test, security and SBOM reports produced with a release candidate and kept forever with the stable release it becomes.
+
+**Promotion** (of a host app): the act of a Maintainer that turns an accepted release candidate into the stable release, with the very image the testers tried (the ATOM CI line's `atom-ci-promote`, thecore ADR 0021).
+
+**Promotion** (of this repository's images): moving the release tags (`:3`, `:latest`, `:3.YEAR.MONTH.DAY`) of the four images to a candidate that passed the forge acceptance on GitLab, at the same digests; the only way an image is released (`promote.yml`, #119).
 
 **Workspace guide**: the complete, AI-free entry point for working in a Workspace (spec #77): plain English Markdown in `workspace-guide/` (index, task folders `start/`, `daily-work/`, `creating/`, `releasing/`, `maintaining/`, the rule pages in `rules/`, one **by-hand page** per skill flow in `by-hand/`, the command **reference** generated from the command source, the **annexes** in `annexes/` on preparing a machine: Docker in WSL, SSH keys, several GitHub accounts, the VS Code extension by hand), rendered into each Workspace's `docs/guide/`. The generated `CLAUDE.md` imports only its rule pages.
 

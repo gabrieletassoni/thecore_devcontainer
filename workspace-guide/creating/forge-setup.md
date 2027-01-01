@@ -18,8 +18,8 @@ The first of these that is there:
 | Default branch | `release/N` | the same |
 | Changes to `release/N` | through pull requests only, no approval needed, every CI job green | through merge requests only, no approval needed, pipeline green |
 | Force push to `release/N`, deleting it | forbidden to everybody | the same |
-| Stable tags, `X.Y.Z` | created by Maintainers and admins only, never moved or deleted | created by Maintainers only |
-| Candidate tags, `X.Y.Z-rc.N` | free | created by Maintainers only: GitLab can't tell them apart |
+| Stable release tags, `X.Y.Z` | created by Maintainers and admins only, never moved or deleted | created by Maintainers only |
+| Release candidate tags, `X.Y.Z-rc.N` | free | created by Maintainers only: GitLab can't tell them apart |
 | Secrets | secret scanning and push protection on | found by the pipeline |
 
 The umbrella differs in one thing: its Maintainers may also push to `release/N` directly, because `thecore-workspace sync` does, and it has no CI.
@@ -39,6 +39,6 @@ Two of these settings depend on the plan of the account that owns the repo:
 
 - the publishing of an ATOM's gem: on GitHub to rubygems.org, a pending trusted publisher on RubyGems and no secret; anywhere else, the gem server's key as a CI secret ([Create an ATOM](new-atom.md#3-first-steps-in-it));
 - the deployment's CI secrets, for an app;
-- who has access, and with which role. Someone must be a Maintainer, or nobody can create stable tags.
+- who has access, and with which role. Someone must be a Maintainer, or nobody can create release candidates and promote them.
 
 Back to [Creating](README.md).

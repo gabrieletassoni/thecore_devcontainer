@@ -28,8 +28,8 @@ The working rules of every Workspace, the same pages a developer reads in the Wo
 - **`/ask-matt` first.** Before any new implementation request or brainstorming, ask the user to run `/ask-matt` with their request verbatim (you can't invoke it), then follow the flow it returns.
 - **What you may do on your own**, across sessions, with no further approval:
   - merge your own merge request into `release/N` when its pipeline is green and `/code-review` reports no important findings;
-  - push a gem's release tag, and a host app's pre-release tag `X.Y.Z-rc.N`, once the pipeline is green.
-- **What you never do:** never create a stable host-app tag `X.Y.Z`. It comes only from the promote job, started by a Maintainer.
+  - create a host app's release candidate tag `X.Y.Z-rc.N`, once the pipeline of `release/N` is green on that commit.
+- **What you never do:** never create a stable host-app tag `X.Y.Z`. It comes only from the promotion, started by a Maintainer once the testers' OK is on the release's ticket. Never create a gem's tag either: its own pipeline does.
 - Work each ticket in its own worktree under `worktrees/`, on its own branch ([Branching and tags](docs/guide/rules/branching-and-tags.md)).
 - Tickets live where `WORKSPACE.md`'s Tracker section says; a repo's own `CLAUDE.md` adds only what is specific to that repo.
 
