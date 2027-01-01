@@ -31,13 +31,15 @@ In one sentence: you publish a **release candidate**, the testers try it, and a 
  Developer      6. updates the customers' installers <------------+ green
 ```
 
-The words used here:
+The words used here, where "candidate" alone always means a release candidate:
 
 - **Release candidate (rc):** a version offered to the testers, with the tag `X.Y.Z-rc.N`. It reaches the test server only, never a customer.
 - **Stable release:** the version `X.Y.Z` that customers may receive. It is always a release candidate that the testers accepted.
 - **Promotion:** what turns the accepted release candidate into the stable release, with the very image the testers tried.
 - **Testers' OK:** the testers' written acceptance, on the release's ticket, of one exact release candidate.
 - **Release evidence:** the test, security and SBOM reports of the release candidate, kept forever with the stable release.
+
+In the commands and names below, replace `release/N` with your release line (`release/3` for Thecore 3), `X.Y.Z` with the version, and the number after `rc.` with the candidate's own: 1, 2, 3 and so on.
 
 "Maintainer" is a role in GitLab: **Manage > Members** in the project shows who has it. Any Maintainer can do the Maintainer's steps. The rules behind this page are [Release channels](../rules/release-channels.md) and [Branching and tags](../rules/branching-and-tags.md).
 
@@ -125,13 +127,15 @@ If a job is red, go to [Red, so do this](#red-so-do-this).
 
 *Who: the developer who prepared the version.*
 
-The testers need one place to read what to try and to write their answer. Open the app on the test server and check that it shows version `X.Y.Z`. It never shows the `-rc.1` part: which candidate is installed is in the log of `atom-ci-rc-deploy`.
+The testers need one place to read what to try and to write their answer. Find the address of the test server: the log of `atom-ci-rc-deploy` names a file for each test installation, such as `<provider>/<installation>.env`. Open that file in the app's repo, under `vendor/deploytargets/`: `FRONTEND_DOMAIN` is the address of the frontend, if the app has one, and `BACKEND_DOMAIN` the address of the app itself.
+
+Open the app itself and check that its login page shows version `X.Y.Z`. It never shows the `-rc.1` part: which candidate is installed is in the same log.
 
 Then create a ticket in the app's tracker (the Tracker section of your [WORKSPACE.md](../../../WORKSPACE.md) says where), with:
 
 - the title `Release X.Y.Z`;
 - the candidate to try, written in full: `X.Y.Z-rc.1`;
-- the address of the test server;
+- the address to try it at;
 - the tickets it contains. This lists the commits since the last stable release, for which you give the tag:
 
 ```bash
@@ -158,20 +162,20 @@ They try the tickets in the list, on the test server, and write the result on th
 
 Never move a candidate's tag to another commit: a candidate that was built never changes. Always create the next one.
 
-The only reason to change the version is a new `feat` merged into a version that only had fixes: merge the higher version it needs ([Commits and version bumps](commits-and-versions.md#from-commits-to-the-next-version)) and start again from its `rc.1`. The old version is simply never promoted.
+The only reason to change the version is that what was merged since needs a higher one, such as a new `feat` in a version that only had fixes: merge the higher version it needs ([Commits and version bumps](commits-and-versions.md#from-commits-to-the-next-version)) and start again from its `rc.1`. The old version is simply never promoted.
 
 ### An urgent fix
 
 There is one line to follow, so an urgent fix takes the same road, without waiting for other tickets ([Batched releases](../rules/batched-releases.md)):
 
 - **A version is under test:** the fix goes out with it, as its next candidate. The testers' OK is for the whole candidate. If another change in it can't be accepted in time, take that change out of `release/N` with a merge request that reverts it, then create the candidate.
-- **Nothing is under test:** merge the fix, then release a new PATCH version from step 1. Everything else already merged on `release/N` goes out with it.
+- **Nothing is under test:** merge the fix, then release the next version from step 1. Everything else already merged on `release/N` goes out with it, and counts for the version number.
 
 ## 5. Promote it to stable
 
 *Who: a Maintainer, once the testers' OK for this exact candidate is on the ticket.*
 
-1. In GitLab, open **Build > Pipelines** and select the pipeline of the accepted candidate, `X.Y.Z-rc.N`. Check that it is green.
+1. In GitLab, open **Build > Pipelines** and select the pipeline of the accepted candidate, `X.Y.Z-rc.N`. Check that it is green. "Passed with warnings" is fine too: some jobs only report.
 2. Select the **name** of the job `atom-ci-promote`, not its play button: the button starts it without asking for the ticket.
 3. In the form, add a variable: key `TICKET`, value the reference of the release ticket, for example `#123` or its link.
 4. Select **Run job**.
@@ -213,7 +217,8 @@ Some apps are also installed on a production server directly from GitLab. You ca
 ## 7. Close the release
 
 1. Close the release ticket and the tickets it contains, naming the version that ships them.
-2. From the Workspace's root, run `thecore-workspace sync`.
+2. Put the checkout back on the release line: `git switch release/N`, then `git pull --ff-only`.
+3. From the Workspace's root, run `thecore-workspace sync`.
 
 ## Red, so do this
 
@@ -224,7 +229,7 @@ Open the red job and read the end of its log: it says what is wrong and what to 
 
 ### The tag: `atom-ci-release-tag`
 
-After any refusal **delete the tag first**, in **Code > Tags**. Nothing was built from it, so you can use the same name again.
+After any refusal **delete the refused tag first**, in **Code > Tags**. If you made it from the terminal, delete your own copy too, or git would send the old one again: `git tag -d <tag>`. Nothing was built from it, so you can use the same name again.
 
 | The log says | What happened | Do this |
 | --- | --- | --- |
@@ -238,16 +243,17 @@ After any refusal **delete the tag first**, in **Code > Tags**. Nothing was buil
 Two cases have no red job at all:
 
 - **GitLab refuses to create the tag:** you are not a Maintainer. Ask one.
-- **The tag is there, but has no pipeline:** the tag has no `rc` in it, or the app does not use this mechanism ([check](#before-you-start-does-this-app-release-this-way)). Delete the tag.
+- **The candidate's tag you just created has no pipeline:** it is not written as `X.Y.Z-rc.N`, or the app does not use this mechanism ([check](#before-you-start-does-this-app-release-this-way)). Delete that tag. **Never delete a stable tag `X.Y.Z` for this reason:** most of them have no pipeline, and its Release would be deleted with it.
 
 ### A check
 
 | What you see | Do this |
 | --- | --- |
 | a job stopped for a network fault or a busy server | retry it |
-| a test, the style check, Brakeman, the licence gate or secret detection is red | fix it on a ticket, merge it, create the next candidate. What each check is for: [Full CI](../rules/full-ci.md) |
+| a test, the style check, Brakeman, the licence gate, the SBOM, the ATOM pins or the practices check is red | fix it on a ticket, merge it, create the next candidate. What the checks are for: [Full CI](../rules/full-ci.md) |
+| `secret_detection` is red | a password or key is in the repo. Deleting the line is not enough: follow [Secrets](../rules/secrets.md), then create the next candidate |
 | `atom-ci-security` reports a vulnerable gem that was fine at the merge | the vulnerability was published since. Update that gem (`bundle update <gem> --conservative`), merge it, create the next candidate |
-| `atom-ci-conformance`: `still releases on its own` | the app's CI file has a job that builds, releases or deploys. Remove the jobs the log names, merge, create the next candidate |
+| `atom-ci-conformance`: `still releases on its own` | the app's CI file still builds, releases or deploys by itself. Do what the log says for each job it names, merge, create the next candidate |
 
 ### The build and the evidence: `atom-ci-rc-build`, `atom-ci-rc-evidence`
 
@@ -257,7 +263,7 @@ Two cases have no red job at all:
 | `is not in the registry: retry this job`, `could not be checked` or `No image SBOM of` | GitLab, its registry or the image scanner did not answer as expected | retry the job |
 | `No gem SBOM of this version, no image` | the report of `atom-ci-sbom` is missing or expired | retry `atom-ci-sbom`, then this job |
 | `This job's image is older than release candidates` | the server that runs the jobs has an old copy of the Thecore image | ask whoever looks after the runners to update it, then retry the job |
-| `was already made from commit` | the tag was deleted and created again on another commit, after its image was built | delete the tag, create the next candidate |
+| `was already made from commit` | the tag was deleted and created again on another commit, after its build had started | delete the tag, create the next candidate |
 | `The evidence of ... is already stored with other content` | a check was run again after the evidence was stored | create the next candidate |
 
 ### The test deploy: `atom-ci-rc-deploy`
@@ -266,7 +272,7 @@ Two cases have no red job at all:
 | --- | --- | --- |
 | `The deploy failed` | the test server could not be reached, or the app did not start there. The reason is above that line | fix the server (network, disk space), then retry the job. If the app itself does not start, fix it, next candidate |
 | `is superseded by` | a newer candidate of this version exists, and the testers keep that one | nothing: go on with the newer one |
-| `has ... <installation>.env files: a target has one` | a folder in `vendor/deploytargets/` has no `.env` file, or more than one | give each installation its own folder, merge, next candidate |
+| `has ... <installation>.env files: a target has one` | a folder in `vendor/deploytargets/` has no `.env` file, or more than one | give each installation its own folder with one `.env`, or turn that target off by renaming its `docker_dev_host` to `docker_dev_host.disabled`. Merge, next candidate |
 | `The tags of this project could not be read` | GitLab did not answer | retry the job |
 
 Until this job is green the candidate can't be promoted.
@@ -282,7 +288,7 @@ A refusal changes nothing. To start the job again, use **Retry job with modified
 | `is superseded by` | a newer candidate of this version exists | have the testers accept the newest one, and promote it from its own pipeline |
 | `was deleted: it is not a candidate any more`, or the tag `is now on commit` another one | someone deleted the candidate's tag, or moved it | create the next candidate, have it tested |
 | `is not higher than the last stable version` | a higher version was released in the meantime | release a new version, from step 1 |
-| `is already released, and not from` this candidate | the version was promoted from another candidate | nothing, if that one is right. Otherwise release a new version |
+| `is already released, and not from` this candidate | the version already has a Release. Open it in **Deploy > Releases** | if it says "Promoted from the release candidate the testers accepted", it is genuine: leave it, and release a new version if you need one. If a person made it by hand, delete the tag `X.Y.Z` in **Code > Tags** (its Release goes with it), then start the promotion again |
 | `it was made by hand` | someone created the stable tag `X.Y.Z` on another commit | delete the tag `X.Y.Z` in **Code > Tags**, start the promotion again |
 | `the registry has no image` | the candidate's image was deleted | create the next candidate, have it tested |
 | `is not the image that was tested` | someone pushed another image over the candidate's | find out who, then create the next candidate and have it tested |
@@ -294,7 +300,7 @@ A refusal changes nothing. To start the job again, use **Retry job with modified
 
 ### Other jobs that point here
 
-- **`atom-ci-production-deploy`:** each refusal says what to do. If a person created the stable tag, delete it and start `atom-ci-promote` again. If the deploy itself failed, fix the server and retry the job.
+- **`atom-ci-production-deploy`:** each refusal says what to do. If a person created the stable tag, delete it, start `atom-ci-promote` again in the accepted candidate's pipeline, and deploy from the pipeline of the new tag; if a higher version is stable already, release a new version instead. If the deploy itself failed, fix the server and retry the job.
 - **The nightly protection audit:** it reports settings of the GitLab project, not your release. What each finding means is in [the CI line's README](https://github.com/gabrieletassoni/thecore/blob/atom-ci/v3/README.md#protection-audit).
 
 ## Release an app on the previous mechanism

@@ -11,9 +11,8 @@ A gem is released by its version reaching `release/N`, a host app by a tag.
 - **Any Maintainer can promote,** with the manual job `atom-ci-promote`. It checks that the pipeline is green, asks for the ticket with the testers' OK, and creates the stable tag with a group token, never a personal one. No step depends on one named person.
 - **Release evidence** (the test, security and SBOM reports) is stored with the release candidate and kept forever with the stable release it becomes.
 - **Installers take stable releases only,** pinned by tag and digest.
-- **On GitLab only, for now.** Releases of host apps on GitHub are not available yet.
 
-The steps, and how to recognise an app that has not moved to this mechanism yet, are in [Releasing a host app](../releasing/host-app-release.md).
+The steps, and which apps can already release this way, are in [Releasing a host app](../releasing/host-app-release.md#before-you-start-does-this-app-release-this-way).
 
 ## Gems (ATOMs)
 
