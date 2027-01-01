@@ -33,7 +33,8 @@ fi
 read -r -a DEVCONTAINER <<< "${DEVCONTAINER:-npx -y @devcontainers/cli@0}"
 
 # The Workspace is bind-mounted at its own path, so it must be a host path
-# (mktemp's /tmp is one on a Linux host).
+# (mktemp's /tmp is one on a Linux host). In a Workspace's container /tmp is not:
+# run with TMPDIR set to a folder under the Workspace's worktrees/.
 WORK=$(mktemp -d)
 NAME=tw-test-$$
 WS=$WORK/ws/$NAME
@@ -238,8 +239,9 @@ rc=0; run_dc up --frozen-lockfile --workspace-folder "$WS" > "$WORK/up.log" 2>&1
 check "devcontainer up succeeds (rc $rc: $(tail -5 "$WORK/up.log" | tr '\n' ' '))" [ "$rc" -eq 0 ]
 if [ "$rc" -ne 0 ]; then finish; exit 1; fi
 # Every check below finds the containers by this name: with another one they would all mislead.
-project=$("${DOCKER[@]}" ps --filter "label=devcontainer.local_folder=$WS" --format '{{.Label "com.docker.compose.project"}}')
-check "the containers are in the Workspace's own compose project ($project)" [ "$project" = "$NAME" ]
+project=$("${DOCKER[@]}" ps --filter "label=devcontainer.local_folder=$WS" --format '{{.Label "com.docker.compose.project"}}' 2> /dev/null) || true
+check "the containers are in the Workspace's own compose project (wanted $NAME, got '$project': if it is another one, its containers and volume stay, remove them by hand)" \
+  [ "$project" = "$NAME" ]
 if [ "$project" != "$NAME" ]; then finish; exit 1; fi
 
 inside() { run_dc exec --workspace-folder "$WS" bash -c "$1" 2> /dev/null; }
