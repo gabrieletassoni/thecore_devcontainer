@@ -47,7 +47,7 @@ Then:
 - **Look at the first pipeline** on the forge. It must be green.
 - **Fill in the app's `CLAUDE.md`**: what the app is, in two sentences, and what is peculiar to it ([A repo's own CLAUDE.md](../rules/repo-claude-md.md)).
 - **Add it to `WORKSPACE.md`**, in the Repos section.
-- **Set up its releases** when you need them: the generated CI only checks. On GitLab a Maintainer adds the release file to it; on GitHub releases of host apps are not available yet ([Releasing a host app](../releasing/host-app-release.md#before-you-start-does-this-app-release-this-way)).
+- **Set up its releases** when you need them: the generated CI only checks. On GitLab a Maintainer [adds the release file](../maintaining/release-mechanism.md#move-a-host-app-to-the-release-file) to it; on GitHub releases of host apps are not available yet ([Releasing a host app](../releasing/host-app-release.md#before-you-start-does-this-app-release-this-way)).
 
 ## If it fails
 

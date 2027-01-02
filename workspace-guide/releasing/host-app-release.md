@@ -57,7 +57,7 @@ git show origin/release/N:.gitlab-ci.yml | grep host-release.yml
 | --- | --- | --- |
 | a line that includes `ci/gitlab/host-release.yml` | the app uses release candidates and promotion | follow this page |
 | no such line, and the file has jobs of its own that build the image and deploy it | the app still uses the previous mechanism: **merging a new version into `release/N` is the release**. It builds the image, installs it on the test server and creates the stable tag at once | [Release an app on the previous mechanism](#release-an-app-on-the-previous-mechanism) |
-| no such line, and no job that builds or deploys | the app only runs checks, like one just created | it can't be released yet: a Maintainer first adds the release file to its CI |
+| no such line, and no job that builds or deploys | the app only runs checks, like one just created | it can't be released yet: a Maintainer first [adds the release file](../maintaining/release-mechanism.md#move-a-host-app-to-the-release-file) to its CI |
 | the app is on GitHub: there is no `.gitlab-ci.yml` | **releases of host apps on GitHub are not available yet.** The checks run, and a tag publishes nothing | wait, or host the app on GitLab |
 
 If you are not sure between the second and the third, open the log of the job `atom-ci-conformance` in the last pipeline of `release/N`: it lists the jobs with which the app releases on its own.
@@ -221,7 +221,7 @@ Which customers run which app is in the Customers section of your [WORKSPACE.md]
 
 ### A cloud installation
 
-Some apps are also installed on a production server directly from GitLab. You can tell because the stable tag `X.Y.Z` gets a pipeline of its own in **Build > Pipelines**, with one job, `atom-ci-production-deploy`. The pipeline stays blocked until a Maintainer opens it and starts that job: choose the moment, because it updates production. It installs the promoted image, and refuses a version that no promotion released. Without a production server the stable tag has no pipeline, and there is nothing to do.
+Some apps are also installed on a production server directly from GitLab. You can tell because the stable tag `X.Y.Z` gets a pipeline of its own in **Build > Pipelines**, with one job, `atom-ci-production-deploy`. The pipeline stays blocked until a Maintainer opens it and starts that job: choose the moment, because it updates production. It installs the promoted image, and refuses a version that no promotion released. Without a production server the stable tag has no pipeline, and there is nothing to do. To add one: [Enable a production deploy](../maintaining/release-mechanism.md#enable-a-production-deploy).
 
 ## 7. Close the release
 
@@ -262,7 +262,7 @@ Two cases have no red job at all:
 | a test, the style check, Brakeman, the licence gate, the SBOM, the ATOM pins or the practices check is red | fix it on a ticket, merge it, create the next candidate. What the checks are for: [Full CI](../rules/full-ci.md) |
 | `secret_detection` is red | a password or key is in the repo. Deleting the line is not enough: follow [Secrets](../rules/secrets.md), then create the next candidate |
 | `atom-ci-security` reports a vulnerable gem that was fine at the merge | the vulnerability was published since. Update that gem (`bundle update <gem> --conservative`), merge it, create the next candidate |
-| `atom-ci-conformance`: `still releases on its own` | the app's CI file still builds, releases or deploys by itself. Do what the log says for each job it names, merge, create the next candidate |
+| `atom-ci-conformance`: `still releases on its own` | the app's CI file still builds, releases or deploys by itself. Do what the log says for each job it names ([more](../maintaining/release-mechanism.md#the-conformance-check)), merge, create the next candidate |
 
 ### The build and the evidence: `atom-ci-rc-build`, `atom-ci-rc-evidence`
 
@@ -305,13 +305,13 @@ A refusal changes nothing. To start the job again, use **Retry job with modified
 | `the evidence is not complete` | part of the release evidence is missing | create the next candidate, have it tested |
 | `already exists with another digest`, or a file `with other content` | something is already published as `X.Y.Z`, for example by a promotion that stopped halfway before a newer candidate was made | nothing is overwritten: release a new version, from step 1 |
 | `was released with the image ..., and the registry now has` another | someone changed the image of a stable release | find out who. To give customers a good image, release a new version |
-| `ATOM_CI_PROMOTION_TOKEN is not set`, or `GitLab refused the promotion token` | the group's token is missing, expired or revoked, or the candidate was created before the tags were protected | ask an Owner of the GitLab group to do what the log says, then start the job again. If the tags were not protected, [protect them](#before-the-first-candidate-of-an-app) and create the next candidate |
+| `ATOM_CI_PROMOTION_TOKEN is not set`, or `GitLab refused the promotion token` | the group's token is missing, expired or revoked, or the candidate was created before the tags were protected | ask an Owner of the GitLab group to do what the log says ([more](../maintaining/release-mechanism.md#it-is-missing-refused-or-expired)), then start the job again. If the tags were not protected, [protect them](#before-the-first-candidate-of-an-app) and create the next candidate |
 | `because the job stopped` | GitLab or its registry did not answer | start the job again: it goes on from where it stopped |
 
 ### Other jobs that point here
 
 - **`atom-ci-production-deploy`:** each refusal says what to do. If a person created the stable tag, delete it, start `atom-ci-promote` again in the accepted candidate's pipeline, and deploy from the pipeline of the new tag; if a higher version is stable already, release a new version instead. If the deploy itself failed, fix the server and retry the job.
-- **The nightly protection audit:** it reports settings of the GitLab project, not your release. What each finding means is in [the CI line's README](https://github.com/gabrieletassoni/thecore/blob/atom-ci/v3/README.md#protection-audit).
+- **The nightly protection audit:** it reports settings of the GitLab project, not your release. What each finding means is in [The release mechanism](../maintaining/release-mechanism.md#the-nightly-audit).
 
 ## Release an app on the previous mechanism
 
